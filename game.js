@@ -41,6 +41,7 @@
     }
     if (code === "Digit1") switchLevel(1);
     if (code === "Digit2") switchLevel(2);
+    if (code === "KeyL") spotlight.enabled = !spotlight.enabled;
     if (code === "Enter" && level1.completed && currentLevel === 1) switchLevel(2);
   });
 
@@ -331,12 +332,29 @@
   let currentLevel = 1;
   let screenShake = 0;
 
-  // Level 2 cracking stone counterweights (progressive cracking & collapse)
+  // Level 2 cracking stone counterweights (now moving & synchronized to metronome)
   const crackingBlocks = [
-    { x: 255, y: 470, w: 72, h: 28, cracks: 0, maxCracks: 3, progress: 0, collapsed: false, shake: 0 },
-    { x: 525, y: 342, w: 76, h: 28, cracks: 0, maxCracks: 3, progress: 0, collapsed: false, shake: 0 },
-    { x: 760, y: 274, w: 72, h: 28, cracks: 0, maxCracks: 3, progress: 0, collapsed: false, shake: 0 },
+    { x: 255, y: 470, prevX: 255, prevY: 470, baseX: 255, baseY: 470, axis: "x", range: 48, nodeIndex: 0, phaseOffset: 0.4, w: 72, h: 28, cracks: 0, maxCracks: 3, progress: 0, collapsed: false, shake: 0 },
+    { x: 525, y: 342, prevX: 525, prevY: 342, baseX: 525, baseY: 342, axis: "y", range: 36, nodeIndex: 1, phaseOffset: 1.2, w: 76, h: 28, cracks: 0, maxCracks: 3, progress: 0, collapsed: false, shake: 0 },
+    { x: 760, y: 274, prevX: 760, prevY: 274, baseX: 760, baseY: 274, axis: "x", range: 52, nodeIndex: 0, phaseOffset: 2.1, w: 72, h: 28, cracks: 0, maxCracks: 3, progress: 0, collapsed: false, shake: 0 },
   ];
+
+  // Offscreen darkness overlay & rotating spotlight cone (Phase 6)
+  const lightCanvas = document.createElement("canvas");
+  lightCanvas.width = W;
+  lightCanvas.height = H;
+  const lightCtx = lightCanvas.getContext("2d");
+
+  const spotlight = {
+    enabled: false, // Auto-enabled on Level 2; toggleable with L
+    originX: 640,
+    originY: 0,
+    angle: Math.PI * 0.5,
+    sweepAmp: 0.68,
+    sweepSpeed: 0.72,
+    spread: 0.28,
+    length: 880,
+  };
 
   // Level 2 extra moving platforms with distinct cadences
   const level2ExtraPlatforms = [
@@ -437,12 +455,14 @@
     level1.completed = false;
     level2.completed = false;
     if (lvl === 2) {
+      spotlight.enabled = true;
       level1.targets = [
         { min: 0.55, max: 0.75 },
         { min: 0.35, max: 0.55 },
       ];
       resetLevel2();
     } else {
+      spotlight.enabled = false;
       level1.targets = [
         { min: 0.62, max: 0.84 },
         { min: 0.22, max: 0.44 },
@@ -508,10 +528,20 @@
       }
     }
 
-    // Update Level 2 cracking stone counterweights
+    // Rotate spotlight cone smoothly across the terrace
+    spotlight.angle = Math.PI * 0.5 + Math.sin(time * spotlight.sweepSpeed) * spotlight.sweepAmp;
+
+    // Update Level 2 moving cracking stone counterweights
     if (currentLevel === 2) {
       for (const b of crackingBlocks) {
         if (b.collapsed) continue;
+        b.prevX = b.x;
+        b.prevY = b.y;
+        const node = metronome.nodes[b.nodeIndex];
+        const wave = Math.sin(node.phase + b.phaseOffset);
+        if (b.axis === "x") b.x = b.baseX + wave * b.range;
+        else b.y = b.baseY + wave * b.range;
+
         const standingOn =
           player.onGround &&
           player.ridingPlatform === b;
@@ -1587,6 +1617,78 @@
     }
   }
 
+  function drawDarknessAndSpotlight() {
+    if (!spotlight.enabled) return;
+
+    // 1. Fill offscreen layer with deep night jade darkness
+    lightCtx.globalCompositeOperation = "source-over";
+    lightCtx.clearRect(0, 0, W, H);
+    lightCtx.fillStyle = "rgba(6, 15, 13, 0.78)";
+    lightCtx.fillRect(0, 0, W, H);
+
+    // 2. Cut out visible areas
+    lightCtx.globalCompositeOperation = "destination-out";
+
+    // Rotating spotlight cone
+    const ox = spotlight.originX;
+    const oy = spotlight.originY;
+    const a1 = spotlight.angle - spotlight.spread;
+    const a2 = spotlight.angle + spotlight.spread;
+    const coneGrad = lightCtx.createRadialGradient(ox, oy, 20, ox, oy, spotlight.length);
+    coneGrad.addColorStop(0, "rgba(0,0,0,0.96)");
+    coneGrad.addColorStop(0.7, "rgba(0,0,0,0.88)");
+    coneGrad.addColorStop(1, "rgba(0,0,0,0)");
+    lightCtx.fillStyle = coneGrad;
+    lightCtx.beginPath();
+    lightCtx.moveTo(ox, oy);
+    lightCtx.arc(ox, oy, spotlight.length, a1, a2);
+    lightCtx.closePath();
+    lightCtx.fill();
+
+    // Soft personal aura around player for fair visibility
+    const px = player.x + player.w / 2;
+    const py = player.y + player.h / 2;
+    const pGrad = lightCtx.createRadialGradient(px, py, 10, px, py, 95);
+    pGrad.addColorStop(0, "rgba(0,0,0,0.82)");
+    pGrad.addColorStop(1, "rgba(0,0,0,0)");
+    lightCtx.fillStyle = pGrad;
+    lightCtx.beginPath();
+    lightCtx.arc(px, py, 95, 0, Math.PI * 2);
+    lightCtx.fill();
+
+    // Warm halos around stone lanterns & Moon Gate landmark
+    for (const h of [
+      { x: 330, y: 565, r: 85, a: 0.65 },
+      { x: 890, y: 565, r: 85, a: 0.65 },
+      { x: level1.gateX, y: level1.gateY - 56, r: 105, a: 0.45 + level1.gateGlow * 0.4 },
+    ]) {
+      const hg = lightCtx.createRadialGradient(h.x, h.y, 8, h.x, h.y, h.r);
+      hg.addColorStop(0, `rgba(0,0,0,${h.a})`);
+      hg.addColorStop(1, "rgba(0,0,0,0)");
+      lightCtx.fillStyle = hg;
+      lightCtx.beginPath();
+      lightCtx.arc(h.x, h.y, h.r, 0, Math.PI * 2);
+      lightCtx.fill();
+    }
+
+    // 3. Composite darkness overlay onto main canvas
+    ctx.drawImage(lightCanvas, 0, 0);
+
+    // Subtle golden spotlight beam tint for atmosphere
+    ctx.save();
+    const beamGrad = ctx.createRadialGradient(ox, oy, 10, ox, oy, spotlight.length);
+    beamGrad.addColorStop(0, "rgba(255, 232, 168, 0.22)");
+    beamGrad.addColorStop(0.65, "rgba(255, 224, 150, 0.06)");
+    beamGrad.addColorStop(1, "rgba(255, 224, 150, 0)");
+    ctx.fillStyle = beamGrad;
+    ctx.beginPath();
+    ctx.moveTo(ox, oy);
+    ctx.arc(ox, oy, spotlight.length, a1, a2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
   function render(time) {
     ctx.save();
     if (screenShake > 0.1) {
@@ -1615,7 +1717,10 @@
     drawPlayer(time);
     drawPetalsAndDust();
 
-    // Jade Tablet Metronome & Level objective HUD
+    // Darkness overlay & rotating spotlight cone
+    drawDarknessAndSpotlight();
+
+    // Jade Tablet Metronome & Level objective HUD (always readable above darkness)
     drawJadeTabletMetronome();
     drawLevel1Hud();
     ctx.restore();
