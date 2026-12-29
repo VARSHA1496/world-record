@@ -2130,6 +2130,43 @@
     ctx.restore();
   }
 
+  // Phase 20: Puzzle Challenge & Hint System
+  function getDynamicHint() {
+    if (levelElapsed < 10 || level1.completed || level2.completed || level2.failed) return "";
+    if (!isNodeMatched(0)) {
+      const dir = metronome.nodes[0].weightPos < level1.targets[0].min ? "DOWN" : "UP";
+      return `Hint: Drag weight A ${dir} into the gold zone`;
+    }
+    if (!isNodeMatched(1)) {
+      const dir = metronome.nodes[1].weightPos < level1.targets[1].min ? "DOWN" : "UP";
+      return `Hint: Drag weight B ${dir} into the gold zone`;
+    }
+    return "Hint: Both synced! Jump up to the Moon Gate →";
+  }
+
+  function drawChallengeHintBanner() {
+    const hint = getDynamicHint();
+    if (!hint || inMenu) return;
+    ctx.save();
+    const bw = 340;
+    const bx = W / 2 - bw / 2;
+    const by = 22;
+    ctx.fillStyle = "rgba(18, 42, 34, 0.9)";
+    ctx.beginPath();
+    ctx.roundRect(bx, by, bw, 28, 14);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(240, 215, 154, 0.75)";
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+
+    ctx.fillStyle = "#f0d79a";
+    ctx.font = "11px ui-monospace, monospace";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(hint, W / 2, by + 14.5);
+    ctx.restore();
+  }
+
   function drawLevel1Hud() {
     ctx.save();
     const x = 336;
@@ -2628,6 +2665,7 @@
     // Jade Tablet Metronome & Level objective HUD (always readable above darkness)
     drawJadeTabletMetronome();
     drawLevel1Hud();
+    drawChallengeHintBanner();
     ctx.restore();
   }
 
