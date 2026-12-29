@@ -379,6 +379,23 @@
     resetPlayer();
   }
 
+  // Phase 24: Achievement System
+  const achievements = {
+    perfect_sync: { title: "Perfect Synchronization", desc: "Harmonized both metronome nodes", unlocked: false },
+    crystal_collector: { title: "Crystal Collector", desc: "Gathered all 5 jade crystals & chimes", unlocked: false },
+    terrace_awakened: { title: "Terrace Awakened", desc: "Completed Level 1", unlocked: false },
+    temple_master: { title: "Temple Master", desc: "Completed Level 2", unlocked: false },
+  };
+  let achievementToast = null;
+
+  function unlockAchievement(key) {
+    const a = achievements[key];
+    if (!a || a.unlocked) return;
+    a.unlocked = true;
+    achievementToast = { title: a.title, desc: a.desc, timer: 3.4 };
+    playPickupChime("chime");
+  }
+
   function resetLevel() {
     level1.completed = false;
     resetCollectibles();
@@ -1006,6 +1023,11 @@
       }
     }
 
+    if (achievementToast) {
+      achievementToast.timer -= dt;
+      if (achievementToast.timer <= 0) achievementToast = null;
+    }
+
     // Collect jade crystals & resonance chimes
     const pcx = player.x + player.w / 2;
     const pcy = player.y + player.h / 2;
@@ -1024,7 +1046,11 @@
           life: 1.0,
         });
       }
+      if (collectibles.every((col) => col.collected)) {
+        unlockAchievement("crystal_collector");
+      }
     }
+
     for (let i = floatingTexts.length - 1; i >= 0; i--) {
       const ft = floatingTexts[i];
       ft.y -= 34 * dt;
@@ -1036,6 +1062,7 @@
     const matchedA = isNodeMatched(0);
     const matchedB = isNodeMatched(1);
     level1.cadencesMatched = matchedA && matchedB;
+    if (level1.cadencesMatched) unlockAchievement("perfect_sync");
     level1.gateGlow += ((level1.cadencesMatched ? 1 : 0.15) - level1.gateGlow) * Math.min(1, dt * 4);
 
     if (level1.cadencesMatched) {
@@ -1047,12 +1074,14 @@
           level2Unlocked = true;
           saveProgress();
           updateLevelSelectButtons();
+          unlockAchievement("terrace_awakened");
           lastPuzzleBonus = 500;
           lastSpeedBonus = Math.max(0, Math.round((60 - levelElapsed) * 10));
           totalScore += lastPuzzleBonus + lastSpeedBonus;
           spawnDust(level1.gateX, level1.gateY - 20, 14);
         } else if (currentLevel === 2 && !level2.completed) {
           level2.completed = true;
+          unlockAchievement("temple_master");
           lastPuzzleBonus = 1000;
           lastSpeedBonus = Math.max(0, Math.round((75 - levelElapsed) * 12));
           totalScore += lastPuzzleBonus + lastSpeedBonus;
@@ -2684,6 +2713,33 @@
     ctx.restore();
   }
 
+  function drawAchievementToast() {
+    if (!achievementToast) return;
+    ctx.save();
+    const tw = 300;
+    const th = 52;
+    const tx = W / 2 - tw / 2;
+    const ty = H - 72;
+    const alpha = Math.min(1, achievementToast.timer * 2);
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = "rgba(16, 46, 38, 0.95)";
+    ctx.beginPath();
+    ctx.roundRect(tx, ty, tw, th, 10);
+    ctx.fill();
+    ctx.strokeStyle = "#f0d79a";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#f0d79a";
+    ctx.font = "bold 12px Georgia, serif";
+    ctx.fillText(`★ ACHIEVEMENT: ${achievementToast.title}`, W / 2, ty + 20);
+    ctx.fillStyle = "#7ee8c7";
+    ctx.font = "11px ui-monospace, monospace";
+    ctx.fillText(achievementToast.desc, W / 2, ty + 38);
+    ctx.restore();
+  }
+
   function render(time) {
     ctx.save();
     if (screenShake > 0.1) {
@@ -2732,6 +2788,7 @@
     drawLevel1Hud();
     drawChallengeHintBanner();
     drawLevelProgressIndicator();
+    drawAchievementToast();
     ctx.restore();
   }
 
