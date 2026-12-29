@@ -416,12 +416,78 @@
     return currentLevel === 2 ? crackingBlocks.filter((b) => !b.collapsed) : [];
   }
 
+  // Phase 11: Advanced jade platform types (disappearing, rotating, floating, figure-8)
+  const advancedPlatforms = [
+    {
+      id: "phantom-jade",
+      kind: "disappearing",
+      x: 205,
+      y: 382,
+      prevX: 205,
+      prevY: 382,
+      w: 108,
+      h: 24,
+      cyclePeriod: 5.0,
+      phase: 0,
+      solid: true,
+      alpha: 1,
+    },
+    {
+      id: "floating-jade",
+      kind: "floating",
+      x: 725,
+      y: 505,
+      prevX: 725,
+      prevY: 505,
+      baseX: 725,
+      baseY: 505,
+      w: 112,
+      h: 24,
+      bobAmp: 18,
+      bobSpeed: 2.1,
+      driftAmp: 24,
+      driftSpeed: 1.05,
+    },
+    {
+      id: "rotating-jade",
+      kind: "rotating",
+      x: 425,
+      y: 196,
+      prevX: 425,
+      prevY: 196,
+      w: 116,
+      h: 24,
+      angle: 0,
+      tiltAmp: 0.14,
+      tiltSpeed: 1.7,
+    },
+    {
+      id: "orbit-jade",
+      kind: "orbit",
+      x: 1015,
+      y: 315,
+      prevX: 1015,
+      prevY: 315,
+      baseX: 1015,
+      baseY: 315,
+      w: 96,
+      h: 22,
+      rx: 42,
+      ry: 24,
+      speed: 1.35,
+    },
+  ];
+
   function getActiveSolidPlatforms() {
+    const advSolid = advancedPlatforms
+      .filter((p) => (p.kind === "disappearing" ? p.solid : true))
+      .map((p) => Object.assign(p, { type: "advanced_jade" }));
     return [
       ...groundPlatforms,
       ...jadePlatforms.map((p) => ({ ...p, type: "jade" })),
       ...getActiveMovingPlatforms().map((p) => Object.assign(p, { type: "moving_jade" })),
       ...getActiveCrackingBlocks().map((b) => Object.assign(b, { type: "cracking_stone" })),
+      ...advSolid,
     ];
   }
 
@@ -536,6 +602,34 @@
       } else {
         mp.x = mp.baseX;
         mp.y = mp.baseY + wave * mp.range;
+      }
+    }
+
+    // Update Phase 11 advanced jade platforms (disappearing, floating, rotating, orbit)
+    for (const ap of advancedPlatforms) {
+      ap.prevX = ap.x;
+      ap.prevY = ap.y;
+      if (ap.kind === "disappearing") {
+        const t = ((time + ap.phase) % ap.cyclePeriod) / ap.cyclePeriod;
+        if (t < 0.6) {
+          ap.solid = true;
+          ap.alpha = 1;
+        } else if (t < 0.78) {
+          ap.solid = true;
+          ap.alpha = 0.45 + Math.sin(time * 24) * 0.35;
+        } else {
+          ap.solid = false;
+          ap.alpha = 0.14;
+        }
+      } else if (ap.kind === "floating") {
+        ap.x = ap.baseX + Math.sin(time * ap.driftSpeed) * ap.driftAmp;
+        ap.y = ap.baseY + Math.sin(time * ap.bobSpeed) * ap.bobAmp;
+      } else if (ap.kind === "rotating") {
+        ap.angle = Math.sin(time * ap.tiltSpeed) * ap.tiltAmp;
+      } else if (ap.kind === "orbit") {
+        // Figure-8 / elliptical movement pattern
+        ap.x = ap.baseX + Math.sin(time * ap.speed) * ap.rx;
+        ap.y = ap.baseY + Math.sin(time * ap.speed * 2) * ap.ry;
       }
     }
 
@@ -699,7 +793,7 @@
           }
           player.vy = 0;
           player.onGround = true;
-          if (plat.type === "moving_jade" || plat.type === "cracking_stone") {
+          if (plat.type === "moving_jade" || plat.type === "cracking_stone" || plat.type === "advanced_jade") {
             player.ridingPlatform = plat;
           }
         }
@@ -1959,6 +2053,64 @@
     ctx.restore();
   }
 
+  function drawAdvancedPlatforms() {
+    for (const ap of advancedPlatforms) {
+      ctx.save();
+      const cx = ap.x + ap.w / 2;
+      const cy = ap.y + ap.h / 2;
+      ctx.translate(cx, cy);
+      if (ap.kind === "rotating") ctx.rotate(ap.angle);
+      if (ap.kind === "disappearing") ctx.globalAlpha = ap.alpha;
+
+      // Color tint per platform type
+      let cTop = "#7ce6c4";
+      let cBot = "#1f6e59";
+      let border = "#d9b468";
+      if (ap.kind === "disappearing") {
+        cTop = "#a5f3e8";
+        cBot = "#2c7a7b";
+        border = "#e6fffa";
+      } else if (ap.kind === "rotating") {
+        cTop = "#f5d78e";
+        cBot = "#9e7025";
+        border = "#fff0c4";
+      } else if (ap.kind === "orbit") {
+        cTop = "#8ee3a1";
+        cBot = "#246e48";
+        border = "#f0d79a";
+      }
+
+      const grad = ctx.createLinearGradient(0, -ap.h / 2, 0, ap.h / 2);
+      grad.addColorStop(0, cTop);
+      grad.addColorStop(1, cBot);
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.roundRect(-ap.w / 2, -ap.h / 2, ap.w, ap.h, 6);
+      ctx.fill();
+
+      ctx.strokeStyle = border;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // Tiny glyph label so each platform type is recognizable at a glance
+      ctx.fillStyle = "rgba(10, 28, 22, 0.72)";
+      ctx.font = "bold 9px ui-monospace, monospace";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      const tag =
+        ap.kind === "disappearing"
+          ? "PHASE"
+          : ap.kind === "floating"
+          ? "FLOAT"
+          : ap.kind === "rotating"
+          ? "TILT"
+          : "∞ ORBIT";
+      ctx.fillText(tag, 0, 0.5);
+
+      ctx.restore();
+    }
+  }
+
   function render(time) {
     ctx.save();
     if (screenShake > 0.1) {
@@ -1987,8 +2139,9 @@
     drawFloatingPaperLantern(785, 152, 1.8, time);
     drawFloatingPaperLantern(1060, 108, 2.9, time);
 
-    // Jade platforms & Level 2 cracking stone counterweights
+    // Jade platforms, advanced platforms & Level 2 cracking stone counterweights
     drawJadePlatforms(time);
+    drawAdvancedPlatforms();
     drawCrackingCounterweights();
 
     // Player & ambient effects
