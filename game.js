@@ -58,10 +58,124 @@
     { x: 1030, y: 188, w: 210, h: 28 },
   ];
 
-  // Moving jade platforms with smooth sinusoidal travel and cadence timing
+  // Jade Tablet Metronome Assembly (two connected nodes driving moving platforms)
+  const metronome = {
+    x: 28,
+    y: 22,
+    w: 292,
+    h: 158,
+    draggingNode: null,
+    hoveredNode: null,
+    nodes: [
+      {
+        id: "A",
+        label: "HORZ",
+        cx: 102,
+        pivotY: 146,
+        rodLen: 92,
+        weightPos: 0.45, // 0 = slow (top), 1 = fast (bottom)
+        minPeriod: 2.0,
+        maxPeriod: 6.2,
+        period: 4.1,
+        bpm: 58,
+        phase: 0,
+        accent: "#7ee8c7",
+        beatPulse: 0,
+      },
+      {
+        id: "B",
+        label: "VERT",
+        cx: 246,
+        pivotY: 146,
+        rodLen: 92,
+        weightPos: 0.55,
+        minPeriod: 2.0,
+        maxPeriod: 6.2,
+        period: 3.7,
+        bpm: 65,
+        phase: Math.PI * 0.5,
+        accent: "#f0d79a",
+        beatPulse: 0,
+      },
+    ],
+  };
+
+  function syncNodeTempo(node) {
+    // Higher weightPos (lower on the rod, like a physical metronome) = faster tempo
+    node.period = node.maxPeriod - node.weightPos * (node.maxPeriod - node.minPeriod);
+    node.bpm = Math.round(240 / node.period);
+  }
+  for (const n of metronome.nodes) syncNodeTempo(n);
+
+  function getCanvasCoords(e) {
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: ((e.clientX - rect.left) / rect.width) * W,
+      y: ((e.clientY - rect.top) / rect.height) * H,
+    };
+  }
+
+  function getWeightCoords(node) {
+    const angle = Math.sin(node.phase) * 0.46;
+    const dist = 24 + node.weightPos * (node.rodLen - 34);
+    return {
+      angle,
+      x: node.cx + Math.sin(angle) * dist,
+      y: node.pivotY - Math.cos(angle) * dist,
+    };
+  }
+
+  function hitTestNodeWeight(mx, my) {
+    for (const node of metronome.nodes) {
+      const wc = getWeightCoords(node);
+      const dx = mx - wc.x;
+      const dy = my - wc.y;
+      if (dx * dx + dy * dy <= 24 * 24) return node;
+    }
+    return null;
+  }
+
+  function updateWeightFromMouse(node, my) {
+    const minY = node.pivotY - (node.rodLen - 10);
+    const maxY = node.pivotY - 24;
+    const clamped = Math.max(minY, Math.min(maxY, my));
+    node.weightPos = (clamped - minY) / (maxY - minY);
+    syncNodeTempo(node);
+  }
+
+  canvas.addEventListener("mousedown", (e) => {
+    const { x, y } = getCanvasCoords(e);
+    const hit = hitTestNodeWeight(x, y);
+    if (hit) {
+      metronome.draggingNode = hit;
+      updateWeightFromMouse(hit, y);
+      canvas.style.cursor = "grabbing";
+    }
+  });
+
+  window.addEventListener("mousemove", (e) => {
+    const { x, y } = getCanvasCoords(e);
+    if (metronome.draggingNode) {
+      updateWeightFromMouse(metronome.draggingNode, y);
+      return;
+    }
+    const hit = hitTestNodeWeight(x, y);
+    metronome.hoveredNode = hit;
+    canvas.style.cursor = hit ? "grab" : "default";
+  });
+
+  window.addEventListener("mouseup", () => {
+    if (metronome.draggingNode) {
+      metronome.draggingNode = null;
+      canvas.style.cursor = metronome.hoveredNode ? "grab" : "default";
+    }
+  });
+
+  // Moving jade platforms with smooth sinusoidal travel synchronized to metronome nodes
   const movingPlatforms = [
     {
       id: "h-lower",
+      nodeIndex: 0,
       x: 590,
       y: 392,
       prevX: 590,
@@ -72,13 +186,13 @@
       baseY: 392,
       axis: "x",
       range: 115,
-      period: 4.2,
       phaseOffset: 0,
       progress: 0,
       pauseGlow: 0,
     },
     {
       id: "v-mid",
+      nodeIndex: 1,
       x: 830,
       y: 325,
       prevX: 830,
@@ -89,13 +203,13 @@
       baseY: 300,
       axis: "y",
       range: 86,
-      period: 3.8,
-      phaseOffset: Math.PI * 0.5,
+      phaseOffset: 0,
       progress: 0,
       pauseGlow: 0,
     },
     {
       id: "h-upper",
+      nodeIndex: 0,
       x: 550,
       y: 235,
       prevX: 550,
@@ -106,7 +220,6 @@
       baseY: 232,
       axis: "x",
       range: 95,
-      period: 3.4,
       phaseOffset: Math.PI,
       progress: 0,
       pauseGlow: 0,
@@ -181,12 +294,24 @@
 
   // Update simulation
   function update(dt, time) {
-    // Update moving platforms with smooth sinusoidal motion
+    // Advance jade tablet metronome nodes continuously so tempo changes never jump platforms
+    for (const node of metronome.nodes) {
+      const prevSin = Math.sin(node.phase);
+      node.phase += ((Math.PI * 2) / node.period) * dt;
+      const curSin = Math.sin(node.phase);
+      if (Math.sign(prevSin) !== Math.sign(curSin)) {
+        node.beatPulse = 1;
+      } else {
+        node.beatPulse = Math.max(0, node.beatPulse - dt * 2.8);
+      }
+    }
+
+    // Update moving platforms synchronized to their linked metronome node
     for (const mp of movingPlatforms) {
       mp.prevX = mp.x;
       mp.prevY = mp.y;
-      const theta = ((time * Math.PI * 2) / mp.period) + mp.phaseOffset;
-      const wave = Math.sin(theta);
+      const node = metronome.nodes[mp.nodeIndex];
+      const wave = Math.sin(node.phase + mp.phaseOffset);
       mp.progress = (wave + 1) * 0.5;
       // Glow brightest near reversal endpoints (cadence cue)
       mp.pauseGlow = Math.pow(Math.abs(wave), 6);
@@ -808,17 +933,32 @@
 
       if (isMoving) {
         // Timing & cadence bar along bottom edge of moving platform
-        const barW = p.w - 24;
-        const barX = p.x + 12;
+        const node = metronome.nodes[p.nodeIndex];
+        const barW = p.w - 42;
+        const barX = p.x + 28;
         const barY = p.y + p.h - 7;
         ctx.fillStyle = "rgba(12, 32, 26, 0.55)";
         ctx.fillRect(barX, barY, barW, 3);
-        ctx.fillStyle = `rgba(250, 224, 150, ${0.7 + p.pauseGlow * 0.3})`;
+        ctx.fillStyle = node.accent;
         ctx.fillRect(barX, barY, barW * p.progress, 3);
         // Moving phase pip
         ctx.beginPath();
         ctx.arc(barX + barW * p.progress, barY + 1.5, 3, 0, Math.PI * 2);
         ctx.fill();
+
+        // Linked metronome node badge (A or B)
+        ctx.fillStyle = "rgba(12, 32, 26, 0.72)";
+        ctx.beginPath();
+        ctx.arc(p.x + 14, p.y + p.h / 2, 7.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = node.accent;
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+        ctx.fillStyle = node.accent;
+        ctx.font = "bold 9px ui-monospace, monospace";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(node.id, p.x + 14, p.y + p.h / 2 + 0.5);
       } else {
         // Subtle carved diamond emblem in center for static platforms
         const cx = p.x + p.w / 2;
@@ -927,6 +1067,121 @@
     ctx.restore();
   }
 
+  function drawJadeTabletMetronome() {
+    const m = metronome;
+    ctx.save();
+
+    // Carved jade tablet backing
+    const bg = ctx.createLinearGradient(m.x, m.y, m.x, m.y + m.h);
+    bg.addColorStop(0, "rgba(16, 46, 38, 0.92)");
+    bg.addColorStop(1, "rgba(10, 28, 23, 0.94)");
+    ctx.fillStyle = bg;
+    ctx.beginPath();
+    ctx.roundRect(m.x, m.y, m.w, m.h, 10);
+    ctx.fill();
+
+    // Gold border trim
+    ctx.strokeStyle = "#d9b468";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Tablet title
+    ctx.fillStyle = "#f0d79a";
+    ctx.font = "bold 11px Georgia, serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "top";
+    ctx.fillText("JADE METRONOME · DRAG WEIGHTS", m.x + m.w / 2, m.y + 8);
+
+    // Connecting glowing conduit between the two nodes
+    const n0 = m.nodes[0];
+    const n1 = m.nodes[1];
+    ctx.strokeStyle = "rgba(126, 232, 199, 0.35)";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(n0.cx, n0.pivotY);
+    ctx.lineTo(n1.cx, n1.pivotY);
+    ctx.stroke();
+
+    // Draw each metronome node & pendulum
+    for (const node of m.nodes) {
+      const angle = Math.sin(node.phase) * 0.46;
+      const wc = getWeightCoords(node);
+      const active = m.draggingNode === node || m.hoveredNode === node;
+
+      // Arc track behind pendulum
+      ctx.strokeStyle = "rgba(217, 180, 104, 0.25)";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(node.cx, node.pivotY, node.rodLen, -Math.PI / 2 - 0.5, -Math.PI / 2 + 0.5);
+      ctx.stroke();
+
+      // Pendulum rod
+      ctx.strokeStyle = node.accent;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(node.cx, node.pivotY);
+      ctx.lineTo(
+        node.cx + Math.sin(angle) * node.rodLen,
+        node.pivotY - Math.cos(angle) * node.rodLen
+      );
+      ctx.stroke();
+
+      // Beat pulse ring at pivot node
+      if (node.beatPulse > 0.01) {
+        ctx.strokeStyle = node.accent;
+        ctx.globalAlpha = node.beatPulse * 0.65;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(node.cx, node.pivotY, 8 + (1 - node.beatPulse) * 14, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+
+      // Pivot hub
+      ctx.fillStyle = "#16382f";
+      ctx.beginPath();
+      ctx.arc(node.cx, node.pivotY, 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = node.accent;
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+
+      // Draggable pendulum counterweight
+      ctx.save();
+      ctx.translate(wc.x, wc.y);
+      ctx.rotate(angle);
+      if (active) {
+        ctx.shadowColor = node.accent;
+        ctx.shadowBlur = 12;
+      }
+      ctx.fillStyle = active ? "#f7e6b7" : "#d9b468";
+      ctx.strokeStyle = "#18362e";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(-11, -7);
+      ctx.lineTo(11, -7);
+      ctx.lineTo(8, 8);
+      ctx.lineTo(-8, 8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+
+      // Node label & live BPM readout
+      ctx.fillStyle = node.accent;
+      ctx.font = "bold 10px ui-monospace, monospace";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "top";
+      ctx.fillText(`${node.id} · ${node.label}`, node.cx, m.y + 26);
+
+      ctx.fillStyle = "#eef5ee";
+      ctx.font = "11px ui-monospace, monospace";
+      ctx.fillText(`${node.bpm} BPM`, node.cx, node.pivotY + 12);
+    }
+
+    ctx.restore();
+  }
+
   function render(time) {
     drawSkyAndMountains(time);
     drawBackgroundArchitecture();
@@ -949,6 +1204,9 @@
     // Player & ambient effects
     drawPlayer(time);
     drawPetalsAndDust();
+
+    // Jade Tablet Metronome HUD assembly
+    drawJadeTabletMetronome();
   }
 
   // Main fixed-canvas game loop
