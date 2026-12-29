@@ -1410,7 +1410,9 @@
   }
 
   function drawBamboo(x, baseY, height, swayPhase, time) {
-    const sway = Math.sin(time * 1.1 + swayPhase) * 6;
+    // Stronger wind sway in Level 2 storm vs gentle breeze in Level 1
+    const windMult = currentLevel === 2 ? 2.4 : 1.0;
+    const sway = Math.sin(time * (currentLevel === 2 ? 2.4 : 1.1) + swayPhase) * 6 * windMult;
     ctx.save();
     ctx.strokeStyle = "#3f7d55";
     ctx.lineWidth = 6;
@@ -1730,6 +1732,47 @@
         ctx.closePath();
         ctx.fill();
       }
+    }
+  }
+
+  // Phase 19: Light rain droplets for Level 2 stormy sanctum mood
+  const rainDrops = Array.from({ length: 65 }, (_, i) => ({
+    x: (i * 37) % W,
+    y: (i * 53) % H,
+    len: 12 + (i % 4) * 5,
+    speed: 420 + (i % 5) * 45,
+  }));
+
+  function drawWeatherAndFog(time) {
+    if (currentLevel === 2) {
+      // Cool stormy twilight tint & layered atmospheric fog
+      ctx.fillStyle = "rgba(10, 24, 34, 0.24)";
+      ctx.fillRect(0, 0, W, H);
+
+      const fog = ctx.createLinearGradient(0, 420, 0, H);
+      fog.addColorStop(0, "rgba(140, 185, 185, 0)");
+      fog.addColorStop(1, "rgba(130, 175, 175, 0.2)");
+      ctx.fillStyle = fog;
+      ctx.fillRect(0, 420, W, H - 420);
+
+      // Slanted light rain streaks
+      ctx.strokeStyle = "rgba(200, 232, 240, 0.28)";
+      ctx.lineWidth = 1.2;
+      for (const r of rainDrops) {
+        const rx = (r.x + time * -140 + W * 20) % W;
+        const ry = (r.y + time * r.speed) % H;
+        ctx.beginPath();
+        ctx.moveTo(rx, ry);
+        ctx.lineTo(rx - 6, ry + r.len);
+        ctx.stroke();
+      }
+    } else {
+      // Level 1 warm morning valley mist
+      const mist = ctx.createLinearGradient(0, 480, 0, H);
+      mist.addColorStop(0, "rgba(245, 225, 185, 0)");
+      mist.addColorStop(1, "rgba(245, 225, 185, 0.14)");
+      ctx.fillStyle = mist;
+      ctx.fillRect(0, 480, W, H - 480);
     }
   }
 
@@ -2574,9 +2617,10 @@
     drawHazards(time);
     drawCollectibles(time);
 
-    // Player & ambient effects
+    // Player, weather, fog & ambient effects
     drawPlayer(time);
     drawPetalsAndDust();
+    drawWeatherAndFog(time);
 
     // Darkness overlay & rotating spotlight cone
     drawDarknessAndSpotlight();
