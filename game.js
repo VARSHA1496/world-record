@@ -580,6 +580,9 @@
       const curSin = Math.sin(node.phase);
       if (Math.sign(prevSin) !== Math.sign(curSin)) {
         node.beatPulse = 1;
+        if (typeof playMetronomeTick === "function") {
+          playMetronomeTick(node.id === "A" ? 660 : 520);
+        }
       } else {
         node.beatPulse = Math.max(0, node.beatPulse - dt * 2.8);
       }
@@ -658,6 +661,9 @@
         if (newStage > b.cracks) {
           b.cracks = newStage;
           spawnRubble(b.x, b.y, b.w, b.h, newStage === b.maxCracks ? 16 : 6);
+          if (typeof playStoneCrack === "function") {
+            playStoneCrack(newStage >= b.maxCracks);
+          }
           if (b.cracks >= b.maxCracks) {
             b.collapsed = true;
             screenShake = 8;
@@ -2241,6 +2247,46 @@
     gain.connect(audioCtx.destination);
     osc.start(now);
     osc.stop(now + 1.2);
+  }
+
+  function playMetronomeTick(freq = 620) {
+    if (!audioCtx || !musicPlaying) return;
+    const now = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(freq, now);
+    osc.frequency.exponentialRampToValueAtTime(freq * 0.45, now + 0.04);
+    gain.gain.setValueAtTime(0.06, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start(now);
+    osc.stop(now + 0.055);
+  }
+
+  function playStoneCrack(isCollapse = false) {
+    if (!audioCtx || !musicPlaying) return;
+    const now = audioCtx.currentTime;
+    const dur = isCollapse ? 0.36 : 0.12;
+    const sampleCount = Math.floor(audioCtx.sampleRate * dur);
+    const buffer = audioCtx.createBuffer(1, sampleCount, audioCtx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < sampleCount; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (sampleCount * 0.35));
+    }
+    const noise = audioCtx.createBufferSource();
+    noise.buffer = buffer;
+    const filter = audioCtx.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.frequency.setValueAtTime(isCollapse ? 420 : 1200, now);
+    const gain = audioCtx.createGain();
+    gain.gain.setValueAtTime(isCollapse ? 0.18 : 0.09, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(audioCtx.destination);
+    noise.start(now);
   }
 
   function toggleMusic() {
