@@ -349,6 +349,35 @@
     osc.stop(now + 0.42);
   }
 
+  // Phase 16: Ancient temple guardians, dangerous floor sections, and falling stone hazards
+  const templeGuardian = {
+    x: 620,
+    y: 576,
+    w: 32,
+    h: 40,
+    minX: 465,
+    maxX: 790,
+    speed: 92,
+    dir: 1,
+  };
+
+  const hazardFloors = [
+    { x: 205, y: 608, w: 66, h: 10, cycle: 4.5, phase: 0, state: "safe" },
+    { x: 960, y: 608, w: 66, h: 10, cycle: 4.5, phase: 2.2, state: "safe" },
+  ];
+
+  const fallingStones = [
+    { x: 350, y: -40, w: 26, h: 26, state: "idle", timer: 1.5, vy: 0 },
+    { x: 860, y: -40, w: 26, h: 26, state: "idle", timer: 3.4, vy: 0 },
+  ];
+
+  function damagePlayer() {
+    screenShake = 9;
+    spawnDust(player.x + player.w / 2, player.y + player.h / 2, 12);
+    if (typeof playStoneCrack === "function") playStoneCrack(false);
+    resetPlayer();
+  }
+
   function resetLevel() {
     level1.completed = false;
     resetCollectibles();
@@ -852,6 +881,78 @@
     // Recover squash & stretch smoothly
     player.scaleX += (1 - player.scaleX) * Math.min(1, dt * 14);
     player.scaleY += (1 - player.scaleY) * Math.min(1, dt * 14);
+
+    // Update Phase 16 hazards (active in Level 2)
+    if (currentLevel === 2) {
+      // Patrol temple guardian
+      templeGuardian.x += templeGuardian.speed * templeGuardian.dir * dt;
+      if (templeGuardian.x <= templeGuardian.minX) {
+        templeGuardian.x = templeGuardian.minX;
+        templeGuardian.dir = 1;
+      } else if (templeGuardian.x + templeGuardian.w >= templeGuardian.maxX) {
+        templeGuardian.x = templeGuardian.maxX - templeGuardian.w;
+        templeGuardian.dir = -1;
+      }
+
+      // Guardian collision
+      if (
+        player.x + player.w > templeGuardian.x + 4 &&
+        player.x < templeGuardian.x + templeGuardian.w - 4 &&
+        player.y + player.h > templeGuardian.y + 4 &&
+        player.y < templeGuardian.y + templeGuardian.h - 4
+      ) {
+        damagePlayer();
+      }
+
+      // Dangerous floor sections (safe -> warn -> active)
+      for (const hf of hazardFloors) {
+        const t = ((time + hf.phase) % hf.cycle) / hf.cycle;
+        hf.state = t < 0.5 ? "safe" : t < 0.72 ? "warn" : "active";
+        if (
+          hf.state === "active" &&
+          player.x + player.w > hf.x + 4 &&
+          player.x < hf.x + hf.w - 4 &&
+          player.y + player.h >= hf.y
+        ) {
+          damagePlayer();
+        }
+      }
+
+      // Falling stone hazards (idle -> warn -> fall)
+      for (const fs of fallingStones) {
+        if (fs.state === "idle") {
+          fs.timer -= dt;
+          if (fs.timer <= 0) {
+            fs.state = "warn";
+            fs.timer = 1.1;
+          }
+        } else if (fs.state === "warn") {
+          fs.timer -= dt;
+          if (fs.timer <= 0) {
+            fs.state = "fall";
+            fs.y = -30;
+            fs.vy = 140;
+          }
+        } else if (fs.state === "fall") {
+          fs.vy += 680 * dt;
+          fs.y += fs.vy * dt;
+          if (
+            player.x + player.w > fs.x + 2 &&
+            player.x < fs.x + fs.w - 2 &&
+            player.y + player.h > fs.y + 2 &&
+            player.y < fs.y + fs.h - 2
+          ) {
+            damagePlayer();
+            fs.state = "idle";
+            fs.timer = 2.8;
+          } else if (fs.y > 616) {
+            spawnDust(fs.x + fs.w / 2, 616, 8);
+            fs.state = "idle";
+            fs.timer = 2.5 + Math.random() * 1.5;
+          }
+        }
+      }
+    }
 
     // Collect jade crystals & resonance chimes
     const pcx = player.x + player.w / 2;
@@ -2295,6 +2396,79 @@
     }
   }
 
+  function drawHazards(time) {
+    if (currentLevel !== 2) return;
+
+    // Dangerous floor sections with warning pulse
+    for (const hf of hazardFloors) {
+      if (hf.state === "safe") continue;
+      ctx.save();
+      if (hf.state === "warn") {
+        ctx.fillStyle = `rgba(240, 180, 70, ${0.35 + Math.sin(time * 22) * 0.25})`;
+        ctx.fillRect(hf.x, hf.y, hf.w, hf.h);
+      } else {
+        ctx.fillStyle = "#e0533c";
+        ctx.fillRect(hf.x, hf.y, hf.w, hf.h);
+        // Little ember spikes
+        ctx.fillStyle = "#ffd199";
+        for (let sx = hf.x + 6; sx < hf.x + hf.w - 6; sx += 14) {
+          ctx.beginPath();
+          ctx.moveTo(sx, hf.y);
+          ctx.lineTo(sx + 5, hf.y - 10);
+          ctx.lineTo(sx + 10, hf.y);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+    }
+
+    // Falling stone hazards & warning indicators
+    for (const fs of fallingStones) {
+      if (fs.state === "warn") {
+        ctx.save();
+        ctx.strokeStyle = `rgba(255, 130, 100, ${0.45 + Math.sin(time * 24) * 0.35})`;
+        ctx.setLineDash([6, 6]);
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(fs.x + fs.w / 2, 0);
+        ctx.lineTo(fs.x + fs.w / 2, 616);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = "#ff8a70";
+        ctx.font = "bold 14px ui-monospace, monospace";
+        ctx.textAlign = "center";
+        ctx.fillText("!", fs.x + fs.w / 2, 24);
+        ctx.restore();
+      } else if (fs.state === "fall") {
+        ctx.fillStyle = "#5c534c";
+        ctx.fillRect(fs.x, fs.y, fs.w, fs.h);
+        ctx.strokeStyle = "#e07a5f";
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(fs.x, fs.y, fs.w, fs.h);
+      }
+    }
+
+    // Ancient temple guardian sentinel
+    const g = templeGuardian;
+    ctx.save();
+    ctx.translate(g.x + g.w / 2, g.y + g.h);
+    ctx.scale(g.dir, 1);
+    ctx.fillStyle = "#48544e";
+    ctx.beginPath();
+    ctx.roundRect(-14, -34, 28, 34, 6);
+    ctx.fill();
+    ctx.strokeStyle = "#d9b468";
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+    // Glowing amber eye
+    ctx.fillStyle = "#ff7a59";
+    ctx.beginPath();
+    ctx.arc(6, -24, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
   function render(time) {
     ctx.save();
     if (screenShake > 0.1) {
@@ -2327,6 +2501,7 @@
     drawJadePlatforms(time);
     drawAdvancedPlatforms();
     drawCrackingCounterweights();
+    drawHazards(time);
     drawCollectibles(time);
 
     // Player & ambient effects
