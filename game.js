@@ -320,10 +320,16 @@
   ];
   const floatingTexts = [];
   let totalScore = 0;
+  let levelElapsed = 0;
+  let lastPuzzleBonus = 0;
+  let lastSpeedBonus = 0;
 
   function resetCollectibles() {
     for (const c of collectibles) c.collected = false;
     floatingTexts.length = 0;
+    levelElapsed = 0;
+    lastPuzzleBonus = 0;
+    lastSpeedBonus = 0;
   }
 
   function playPickupChime(kind) {
@@ -586,6 +592,8 @@
     if (level1.completed || level2.completed || level2.failed) {
       return;
     }
+
+    if (!inMenu) levelElapsed += dt;
 
     // Level 2 shifting metronome tempos (periodic target shift + gentle tempo drift)
     if (currentLevel === 2 && !level2.completed) {
@@ -883,9 +891,15 @@
       if (Math.hypot(px - level1.gateX, py - (level1.gateY - 52)) < 48) {
         if (currentLevel === 1 && !level1.completed) {
           level1.completed = true;
+          lastPuzzleBonus = 500;
+          lastSpeedBonus = Math.max(0, Math.round((60 - levelElapsed) * 10));
+          totalScore += lastPuzzleBonus + lastSpeedBonus;
           spawnDust(level1.gateX, level1.gateY - 20, 14);
         } else if (currentLevel === 2 && !level2.completed) {
           level2.completed = true;
+          lastPuzzleBonus = 1000;
+          lastSpeedBonus = Math.max(0, Math.round((75 - levelElapsed) * 12));
+          totalScore += lastPuzzleBonus + lastSpeedBonus;
           spawnDust(level1.gateX, level1.gateY - 20, 20);
         }
       }
@@ -2015,10 +2029,8 @@
       ctx.font = "13px ui-monospace, monospace";
       ctx.fillText(
         level2.failed
-          ? "All stone counterweights gave way"
-          : level2.completed
-          ? "Final Sanctum Cleared Under Pressure"
-          : "Cadences Harmonized · 0 Cracking Counterweights",
+          ? `Score: ${totalScore} PTS · All counterweights gave way`
+          : `Puzzle +${lastPuzzleBonus} · Speed +${lastSpeedBonus} · Total: ${totalScore} PTS`,
         W / 2,
         by + 72
       );
