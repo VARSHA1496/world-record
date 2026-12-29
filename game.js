@@ -256,9 +256,11 @@
   }));
 
   const dustParticles = [];
+  const MAX_DUST = 80;
 
   function spawnDust(x, y, count = 6) {
     for (let i = 0; i < count; i++) {
+      if (dustParticles.length >= MAX_DUST) dustParticles.shift();
       dustParticles.push({
         x: x + (Math.random() - 0.5) * 20,
         y: y - 2,
@@ -621,8 +623,11 @@
     }
   }
 
+  const MAX_RUBBLE = 90;
+
   function spawnRubble(x, y, w, h, count = 10) {
     for (let i = 0; i < count; i++) {
+      if (level2.rubble.length >= MAX_RUBBLE) level2.rubble.shift();
       level2.rubble.push({
         x: x + Math.random() * w,
         y: y + Math.random() * h,
@@ -1113,15 +1118,17 @@
     }
   }
 
+  // Cached sky gradient (Phase 25 performance optimization)
+  const skyGradient = ctx.createLinearGradient(0, 0, 0, H);
+  skyGradient.addColorStop(0, "#1d3d37");
+  skyGradient.addColorStop(0.32, "#39645a");
+  skyGradient.addColorStop(0.62, "#87a994");
+  skyGradient.addColorStop(0.84, "#e6c99b");
+  skyGradient.addColorStop(1, "#c8a274");
+
   // Drawing helpers
   function drawSkyAndMountains(time) {
-    const sky = ctx.createLinearGradient(0, 0, 0, H);
-    sky.addColorStop(0, "#1d3d37");
-    sky.addColorStop(0.32, "#39645a");
-    sky.addColorStop(0.62, "#87a994");
-    sky.addColorStop(0.84, "#e6c99b");
-    sky.addColorStop(1, "#c8a274");
-    ctx.fillStyle = sky;
+    ctx.fillStyle = skyGradient;
     ctx.fillRect(0, 0, W, H);
 
     // Warm morning sun glow
