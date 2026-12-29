@@ -1650,6 +1650,16 @@
     for (const p of allJade) {
       const isMoving = p.axis !== undefined;
 
+      // Soft ambient emerald glow halo under each jade platform (Phase 18)
+      ctx.save();
+      ctx.fillStyle = isMoving
+        ? `rgba(100, 235, 195, ${0.12 + sheen * 0.08})`
+        : `rgba(80, 210, 170, ${0.08 + sheen * 0.05})`;
+      ctx.beginPath();
+      ctx.roundRect(p.x - 5, p.y - 4, p.w + 10, p.h + 10, 10);
+      ctx.fill();
+      ctx.restore();
+
       // Soft drop shadow
       ctx.fillStyle = "rgba(10, 25, 20, 0.28)";
       ctx.beginPath();
@@ -1784,6 +1794,15 @@
     ctx.save();
     ctx.translate(cx, bottom);
     ctx.scale(player.facing * player.scaleX, player.scaleY);
+
+    // Dynamic warm lighting aura around player (Phase 18)
+    const aura = ctx.createRadialGradient(0, -28 + bob, 4, 0, -28 + bob, 46);
+    aura.addColorStop(0, "rgba(255, 240, 195, 0.22)");
+    aura.addColorStop(1, "rgba(255, 240, 195, 0)");
+    ctx.fillStyle = aura;
+    ctx.beginPath();
+    ctx.arc(0, -28 + bob, 46, 0, Math.PI * 2);
+    ctx.fill();
 
     // Contact shadow (fades slightly when jumping high)
     ctx.fillStyle = player.onGround ? "rgba(0, 0, 0, 0.28)" : "rgba(0, 0, 0, 0.12)";
@@ -2266,14 +2285,15 @@
     // 2. Cut out visible areas
     lightCtx.globalCompositeOperation = "destination-out";
 
-    // Rotating spotlight cone
+    // Rotating spotlight cone with smooth feathered multi-stop falloff (Phase 18)
     const ox = spotlight.originX;
     const oy = spotlight.originY;
     const a1 = spotlight.angle - spotlight.spread;
     const a2 = spotlight.angle + spotlight.spread;
-    const coneGrad = lightCtx.createRadialGradient(ox, oy, 20, ox, oy, spotlight.length);
-    coneGrad.addColorStop(0, "rgba(0,0,0,0.96)");
-    coneGrad.addColorStop(0.7, "rgba(0,0,0,0.88)");
+    const coneGrad = lightCtx.createRadialGradient(ox, oy, 16, ox, oy, spotlight.length);
+    coneGrad.addColorStop(0, "rgba(0,0,0,0.98)");
+    coneGrad.addColorStop(0.45, "rgba(0,0,0,0.92)");
+    coneGrad.addColorStop(0.78, "rgba(0,0,0,0.68)");
     coneGrad.addColorStop(1, "rgba(0,0,0,0)");
     lightCtx.fillStyle = coneGrad;
     lightCtx.beginPath();
