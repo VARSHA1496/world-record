@@ -54,6 +54,18 @@
     if (code === "ArrowUp" || code === "KeyW" || code === "Space") keys.jumpHeld = false;
   });
 
+  // Prevent stuck keys or lingering drags when switching browser tabs/windows (Phase 26)
+  window.addEventListener("blur", () => {
+    keys.left = false;
+    keys.right = false;
+    keys.jumpHeld = false;
+    keys.jumpPressed = false;
+    if (metronome.draggingNode) {
+      metronome.draggingNode = null;
+      canvas.style.cursor = "default";
+    }
+  });
+
   // Scene geometry: solid stone ground + tiered jade platforms
   const groundPlatforms = [
     { x: 0, y: 616, w: W, h: 104, type: "stone_terrace" },
