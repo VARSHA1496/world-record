@@ -34,11 +34,16 @@
           <div class="menu-seal">玉</div>
           <h2 class="menu-title">Jade Temple</h2>
           <p class="menu-tagline">Imperial Terrace Gardens · Metronome Puzzle</p>
+          <p class="menu-story">
+            Beneath mist-crowned mountains lies the forgotten Jade Temple. Harmonize the ancient twin metronomes to awaken the Moonlit Shrine Gate and restore the garden’s eternal rhythm.
+          </p>
 
           <div class="menu-buttons">
             <button id="btnStart" class="menu-btn primary" type="button">Start Game</button>
+            <button id="btnContinue" class="menu-btn" type="button">Continue</button>
             <button id="btnLevels" class="menu-btn" type="button">Level Selection</button>
             <button id="btnInstructions" class="menu-btn" type="button">Instructions</button>
+            <button id="btnResetProgress" class="menu-btn subtle" type="button">Reset Progress</button>
             <button id="btnExit" class="menu-btn subtle" type="button">Exit</button>
           </div>
 
@@ -66,6 +71,28 @@
           </div>
 
           <button id="btnMusic" class="music-toggle" type="button">♫ Music: OFF (Click to Play)</button>
+        </div>
+      </section>
+
+      <!-- Phase 22: Pause Button & Pause Menu Overlay -->
+      <button id="btnPause" class="music-toggle" type="button" style="position:absolute;top:14px;right:14px;z-index:8;margin:0;display:none;">II Pause (P)</button>
+      <section id="pauseMenu" class="menu-overlay hidden" aria-label="Pause Menu">
+        <div class="menu-card">
+          <h2 class="menu-title" style="font-size:26px;">Paused</h2>
+          <p class="menu-tagline">All temple mechanisms halted</p>
+          <div class="menu-buttons">
+            <button id="btnResume" class="menu-btn primary" type="button">Resume</button>
+            <button id="btnPauseRestart" class="menu-btn" type="button">Restart Level</button>
+            <button id="btnPauseSettings" class="menu-btn" type="button">Settings</button>
+            <button id="btnPauseMainMenu" class="menu-btn subtle" type="button">Main Menu</button>
+          </div>
+          <div id="pauseSettingsPanel" class="menu-subpanel hidden">
+            <h3>Settings</h3>
+            <div class="subpanel-grid">
+              <button id="btnPauseMusic" class="menu-btn" type="button">♫ Toggle Music / SFX</button>
+              <button id="btnPauseSpotlight" class="menu-btn" type="button">☀ Toggle Spotlight</button>
+            </div>
+          </div>
         </div>
       </section>
     </main>

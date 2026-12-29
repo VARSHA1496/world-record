@@ -42,6 +42,7 @@
     if (code === "Digit1") switchLevel(1);
     if (code === "Digit2") switchLevel(2);
     if (code === "KeyL") spotlight.enabled = !spotlight.enabled;
+    if (code === "KeyP" && !inMenu) togglePause();
     if (code === "Escape") showMainMenu();
     if (code === "Enter" && level1.completed && currentLevel === 1) switchLevel(2);
   });
@@ -401,7 +402,24 @@
 
   let currentLevel = 1;
   let level2Unlocked = false;
+  let paused = false;
   let screenShake = 0;
+
+  const SAVE_KEY = "jade_temple_save_v1";
+  function saveProgress() {
+    try {
+      localStorage.setItem(SAVE_KEY, JSON.stringify({ level2Unlocked, totalScore }));
+    } catch (_) {}
+  }
+  function loadProgress() {
+    try {
+      const raw = localStorage.getItem(SAVE_KEY);
+      if (!raw) return;
+      const data = JSON.parse(raw);
+      if (data && typeof data.level2Unlocked === "boolean") level2Unlocked = data.level2Unlocked;
+      if (data && typeof data.totalScore === "number") totalScore = data.totalScore;
+    } catch (_) {}
+  }
 
   function updateLevelSelectButtons() {
     const l2Btn = document.getElementById("btnPlayL2");
@@ -1027,6 +1045,7 @@
         if (currentLevel === 1 && !level1.completed) {
           level1.completed = true;
           level2Unlocked = true;
+          saveProgress();
           updateLevelSelectButtons();
           lastPuzzleBonus = 500;
           lastSpeedBonus = Math.max(0, Math.round((60 - levelElapsed) * 10));
@@ -2204,14 +2223,14 @@
     ctx.fillStyle = "#7ee8c7";
     ctx.font = "bold 10px ui-monospace, monospace";
     ctx.textAlign = "right";
-    ctx.fillText(`ITEMS ${gotItems}/${collectibles.length} · ${totalScore} PTS`, x + w - 10, y + 10);
+    ctx.fillText(`◆ ${gotItems}/${collectibles.length} · ★ ${totalScore}`, x + w - 10, y + 10);
     ctx.textAlign = "left";
     ctx.fillStyle = "#f0d79a";
     ctx.font = "bold 11px Georgia, serif";
     if (currentLevel === 2) {
       const remaining = crackingBlocks.filter((b) => !b.collapsed).length;
       const nextShift = Math.max(0, Math.ceil(level2.shiftInterval - level2.shiftTimer));
-      ctx.fillText(`L2 · TEMPO A:${bpmA} B:${bpmB} BPM`, x + 12, y + 10);
+      ctx.fillText(`♫ L2 · A:${bpmA} B:${bpmB}`, x + 12, y + 10);
       ctx.font = "11px ui-monospace, monospace";
       ctx.fillStyle = remaining > 1 ? "#f0d79a" : "#ff8a7a";
       ctx.fillText(`Stones: ${remaining}/${crackingBlocks.length} intact · Shift: ${nextShift}s`, x + 12, y + 30);
@@ -2220,7 +2239,7 @@
       ctx.fillStyle = level1.cadencesMatched ? "#7ee8c7" : "#dbe6df";
       ctx.fillText(level1.cadencesMatched ? "✓ Gate Open — Reach Moon Gate!" : "○ Drag A & B into gold zones", x + 12, y + 62);
     } else {
-      ctx.fillText(`L1 · TEMPO A:${bpmA} B:${bpmB} BPM`, x + 12, y + 10);
+      ctx.fillText(`♫ L1 · A:${bpmA} B:${bpmB}`, x + 12, y + 10);
 
       const step1 = level1.draggedWeight ? "✓" : "○";
       const step2 = level1.cadencesMatched ? "✓" : "○";
@@ -2265,10 +2284,22 @@
       ctx.font = "13px ui-monospace, monospace";
       ctx.fillText(
         level2.failed
-          ? `Score: ${totalScore} PTS · All counterweights gave way`
-          : `Puzzle +${lastPuzzleBonus} · Speed +${lastSpeedBonus} · Total: ${totalScore} PTS`,
+          ? `★ ${totalScore} PTS · All counterweights gave way`
+          : `Puzzle +${lastPuzzleBonus} · Speed +${lastSpeedBonus} · ★ ${totalScore}`,
         W / 2,
-        by + 72
+        by + 70
+      );
+
+      ctx.fillStyle = "#f0e6d2";
+      ctx.font = "italic 12px Georgia, serif";
+      ctx.fillText(
+        level2.failed
+          ? "The sanctum trembles. Tune swiftly and try again."
+          : level2.completed
+          ? "Harmony is restored! The Moonlit Shrine shines eternally."
+          : "The outer terrace awakens. Storm clouds gather ahead in the Sanctum...",
+        W / 2,
+        by + 96
       );
 
       ctx.fillStyle = "#dbe6df";
@@ -2280,7 +2311,7 @@
           ? "Press R to replay · Press 1 for Level 1"
           : "Press Enter or 2 for Level 2 · R to replay",
         W / 2,
-        by + 114
+        by + 126
       );
     }
 
@@ -2721,15 +2752,34 @@
 
   function startGame(lvl = 1) {
     inMenu = false;
+    paused = false;
     mainMenuEl.classList.add("hidden");
+    const pm = document.getElementById("pauseMenu");
+    if (pm) pm.classList.add("hidden");
+    const bp = document.getElementById("btnPause");
+    if (bp) bp.style.display = "inline-block";
     showSubpanel(null);
     switchLevel(lvl);
   }
 
   function showMainMenu() {
     inMenu = true;
+    paused = false;
     mainMenuEl.classList.remove("hidden");
+    const pm = document.getElementById("pauseMenu");
+    if (pm) pm.classList.add("hidden");
+    const bp = document.getElementById("btnPause");
+    if (bp) bp.style.display = "none";
     showSubpanel(null);
+  }
+
+  function togglePause() {
+    if (inMenu) return;
+    paused = !paused;
+    const pm = document.getElementById("pauseMenu");
+    if (pm) pm.classList.toggle("hidden", !paused);
+    const sp = document.getElementById("pauseSettingsPanel");
+    if (sp) sp.classList.add("hidden");
   }
 
   // Soft procedural Chinese pentatonic melody
@@ -2819,7 +2869,30 @@
     }, 900);
   }
 
+  loadProgress();
   document.getElementById("btnStart").addEventListener("click", () => startGame(1));
+  document.getElementById("btnContinue").addEventListener("click", () => startGame(level2Unlocked ? 2 : 1));
+  document.getElementById("btnResetProgress").addEventListener("click", () => {
+    level2Unlocked = false;
+    totalScore = 0;
+    try { localStorage.removeItem(SAVE_KEY); } catch (_) {}
+    updateLevelSelectButtons();
+  });
+  document.getElementById("btnPause").addEventListener("click", togglePause);
+  document.getElementById("btnResume").addEventListener("click", togglePause);
+  document.getElementById("btnPauseRestart").addEventListener("click", () => {
+    togglePause();
+    if (currentLevel === 2) resetLevel2();
+    else resetLevel();
+  });
+  document.getElementById("btnPauseSettings").addEventListener("click", () => {
+    document.getElementById("pauseSettingsPanel").classList.toggle("hidden");
+  });
+  document.getElementById("btnPauseMainMenu").addEventListener("click", showMainMenu);
+  document.getElementById("btnPauseMusic").addEventListener("click", toggleMusic);
+  document.getElementById("btnPauseSpotlight").addEventListener("click", () => {
+    spotlight.enabled = !spotlight.enabled;
+  });
   document.getElementById("btnLevels").addEventListener("click", () => showSubpanel(levelPanelEl));
   document.getElementById("btnInstructions").addEventListener("click", () => showSubpanel(instructionsPanelEl));
   document.getElementById("btnExit").addEventListener("click", () => showSubpanel(exitPanelEl));
@@ -2837,7 +2910,9 @@
     const dt = Math.min(0.05, lastTime ? time - lastTime : 1 / 60);
     lastTime = time;
 
-    update(dt, time);
+    if (!paused) {
+      update(dt, time);
+    }
     render(time);
     requestAnimationFrame(gameLoop);
   }
