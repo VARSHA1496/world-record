@@ -1,0 +1,967 @@
+(() => {
+  "use strict";
+
+  const canvas = document.getElementById("gameCanvas");
+  const ctx = canvas.getContext("2d");
+
+  const W = 1280;
+  const H = 720;
+
+  // Physics constants
+  const GRAVITY = 1580;
+  const MOVE_SPEED = 290;
+  const ACCEL = 2200;
+  const FRICTION = 2000;
+  const JUMP_VELOCITY = -620;
+  const COYOTE_TIME = 0.1;
+  const JUMP_BUFFER = 0.12;
+
+  // Input state
+  const keys = {
+    left: false,
+    right: false,
+    jumpPressed: false,
+    jumpHeld: false,
+  };
+
+  window.addEventListener("keydown", (e) => {
+    const code = e.code;
+    if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Space"].includes(code)) {
+      e.preventDefault();
+    }
+    if (code === "ArrowLeft" || code === "KeyA") keys.left = true;
+    if (code === "ArrowRight" || code === "KeyD") keys.right = true;
+    if (code === "ArrowUp" || code === "KeyW" || code === "Space") {
+      if (!keys.jumpHeld) keys.jumpPressed = true;
+      keys.jumpHeld = true;
+    }
+    if (code === "KeyR") resetPlayer();
+  });
+
+  window.addEventListener("keyup", (e) => {
+    const code = e.code;
+    if (code === "ArrowLeft" || code === "KeyA") keys.left = false;
+    if (code === "ArrowRight" || code === "KeyD") keys.right = false;
+    if (code === "ArrowUp" || code === "KeyW" || code === "Space") keys.jumpHeld = false;
+  });
+
+  // Scene geometry: solid stone ground + tiered jade platforms
+  const groundPlatforms = [
+    { x: 0, y: 616, w: W, h: 104, type: "stone_terrace" },
+  ];
+
+  const jadePlatforms = [
+    { x: 110, y: 520, w: 180, h: 28 },
+    { x: 345, y: 452, w: 195, h: 28 },
+    { x: 330, y: 318, w: 170, h: 28 },
+    { x: 960, y: 465, w: 190, h: 28 },
+    { x: 1030, y: 188, w: 210, h: 28 },
+  ];
+
+  // Moving jade platforms with smooth sinusoidal travel and cadence timing
+  const movingPlatforms = [
+    {
+      id: "h-lower",
+      x: 590,
+      y: 392,
+      prevX: 590,
+      prevY: 392,
+      w: 165,
+      h: 28,
+      baseX: 600,
+      baseY: 392,
+      axis: "x",
+      range: 115,
+      period: 4.2,
+      phaseOffset: 0,
+      progress: 0,
+      pauseGlow: 0,
+    },
+    {
+      id: "v-mid",
+      x: 830,
+      y: 325,
+      prevX: 830,
+      prevY: 325,
+      w: 155,
+      h: 28,
+      baseX: 835,
+      baseY: 300,
+      axis: "y",
+      range: 86,
+      period: 3.8,
+      phaseOffset: Math.PI * 0.5,
+      progress: 0,
+      pauseGlow: 0,
+    },
+    {
+      id: "h-upper",
+      x: 550,
+      y: 235,
+      prevX: 550,
+      prevY: 235,
+      w: 185,
+      h: 28,
+      baseX: 595,
+      baseY: 232,
+      axis: "x",
+      range: 95,
+      period: 3.4,
+      phaseOffset: Math.PI,
+      progress: 0,
+      pauseGlow: 0,
+    },
+  ];
+
+  const solidPlatforms = [
+    ...groundPlatforms,
+    ...jadePlatforms.map((p) => ({ ...p, type: "jade" })),
+    ...movingPlatforms.map((p) => Object.assign(p, { type: "moving_jade" })),
+  ];
+
+  // Ambient particles (blossom petals & landing dust)
+  const petals = Array.from({ length: 28 }, (_, i) => ({
+    x: (i * 53) % W,
+    y: (i * 89) % (H - 80),
+    r: 2.5 + (i % 4) * 0.8,
+    vx: 18 + (i % 5) * 6,
+    vy: 16 + (i % 3) * 8,
+    phase: i * 0.7,
+    rot: i * 0.4,
+  }));
+
+  const dustParticles = [];
+
+  function spawnDust(x, y, count = 6) {
+    for (let i = 0; i < count; i++) {
+      dustParticles.push({
+        x: x + (Math.random() - 0.5) * 20,
+        y: y - 2,
+        vx: (Math.random() - 0.5) * 90,
+        vy: -20 - Math.random() * 55,
+        life: 0.35 + Math.random() * 0.25,
+        maxLife: 0.6,
+        r: 2 + Math.random() * 3.5,
+      });
+    }
+  }
+
+  // Player state
+  const player = {
+    x: 90,
+    y: 556,
+    w: 30,
+    h: 52,
+    vx: 0,
+    vy: 0,
+    facing: 1,
+    onGround: false,
+    coyoteTimer: 0,
+    jumpBufferTimer: 0,
+    walkTime: 0,
+    scaleX: 1,
+    scaleY: 1,
+    ridingPlatform: null,
+  };
+
+  function resetPlayer() {
+    player.x = 90;
+    player.y = 556;
+    player.vx = 0;
+    player.vy = 0;
+    player.facing = 1;
+    player.onGround = false;
+    player.coyoteTimer = 0;
+    player.jumpBufferTimer = 0;
+    player.scaleX = 1;
+    player.scaleY = 1;
+    player.ridingPlatform = null;
+    spawnDust(player.x + player.w / 2, player.y + player.h, 8);
+  }
+
+  // Update simulation
+  function update(dt, time) {
+    // Update moving platforms with smooth sinusoidal motion
+    for (const mp of movingPlatforms) {
+      mp.prevX = mp.x;
+      mp.prevY = mp.y;
+      const theta = ((time * Math.PI * 2) / mp.period) + mp.phaseOffset;
+      const wave = Math.sin(theta);
+      mp.progress = (wave + 1) * 0.5;
+      // Glow brightest near reversal endpoints (cadence cue)
+      mp.pauseGlow = Math.pow(Math.abs(wave), 6);
+      if (mp.axis === "x") {
+        mp.x = mp.baseX + wave * mp.range;
+        mp.y = mp.baseY;
+      } else {
+        mp.x = mp.baseX;
+        mp.y = mp.baseY + wave * mp.range;
+      }
+    }
+
+    // Carry player with the moving platform they are standing on
+    if (player.onGround && player.ridingPlatform) {
+      const rp = player.ridingPlatform;
+      player.x += rp.x - rp.prevX;
+      player.y += rp.y - rp.prevY;
+    }
+
+    // Horizontal movement
+    const inputDir = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+    if (inputDir !== 0) {
+      player.vx += inputDir * ACCEL * dt;
+      if (Math.abs(player.vx) > MOVE_SPEED) {
+        player.vx = Math.sign(player.vx) * MOVE_SPEED;
+      }
+      player.facing = inputDir;
+      if (player.onGround) {
+        player.walkTime += dt * 10;
+      }
+    } else {
+      const decel = FRICTION * dt;
+      if (Math.abs(player.vx) <= decel) {
+        player.vx = 0;
+      } else {
+        player.vx -= Math.sign(player.vx) * decel;
+      }
+    }
+
+    // Jump buffering & coyote time
+    if (keys.jumpPressed) {
+      player.jumpBufferTimer = JUMP_BUFFER;
+      keys.jumpPressed = false;
+    } else {
+      player.jumpBufferTimer = Math.max(0, player.jumpBufferTimer - dt);
+    }
+
+    if (player.onGround) {
+      player.coyoteTimer = COYOTE_TIME;
+    } else {
+      player.coyoteTimer = Math.max(0, player.coyoteTimer - dt);
+    }
+
+    if (player.jumpBufferTimer > 0 && player.coyoteTimer > 0) {
+      player.vy = JUMP_VELOCITY;
+      player.onGround = false;
+      player.ridingPlatform = null;
+      player.coyoteTimer = 0;
+      player.jumpBufferTimer = 0;
+      player.scaleX = 0.84;
+      player.scaleY = 1.18;
+      spawnDust(player.x + player.w / 2, player.y + player.h, 7);
+    }
+
+    // Variable jump height (short hop when jump is released early)
+    if (!keys.jumpHeld && player.vy < -220) {
+      player.vy += GRAVITY * 1.1 * dt;
+    }
+
+    // Gravity (slightly stronger on fall for crisp platforming)
+    const gravScale = player.vy > 0 ? 1.15 : 1.0;
+    player.vy = Math.min(player.vy + GRAVITY * gravScale * dt, 980);
+
+    // Move horizontally & clamp to canvas
+    player.x += player.vx * dt;
+    if (player.x < 12) {
+      player.x = 12;
+      player.vx = 0;
+    } else if (player.x + player.w > W - 12) {
+      player.x = W - 12 - player.w;
+      player.vx = 0;
+    }
+
+    // Move vertically & resolve platform collisions
+    const prevBottom = player.y + player.h;
+    const wasOnGround = player.onGround;
+    player.y += player.vy * dt;
+    player.onGround = false;
+    player.ridingPlatform = null;
+
+    for (const plat of solidPlatforms) {
+      const overlapX = player.x + player.w > plat.x + 2 && player.x < plat.x + plat.w - 2;
+      if (!overlapX) continue;
+
+      if (plat.type === "stone_terrace") {
+        if (player.y + player.h >= plat.y) {
+          player.y = plat.y - player.h;
+          if (!wasOnGround && player.vy > 180) {
+            player.scaleX = 1.16;
+            player.scaleY = 0.84;
+            spawnDust(player.x + player.w / 2, plat.y, 8);
+          }
+          player.vy = 0;
+          player.onGround = true;
+        }
+      } else {
+        // Static and moving jade platforms behave as crisp top-solid terrace ledges
+        const prevPlatTop = plat.prevY !== undefined ? plat.prevY : plat.y;
+        const landed =
+          player.vy >= 0 &&
+          prevBottom <= prevPlatTop + 12 &&
+          player.y + player.h >= plat.y;
+        if (landed) {
+          player.y = plat.y - player.h;
+          if (!wasOnGround && player.vy > 140) {
+            player.scaleX = 1.14;
+            player.scaleY = 0.86;
+            spawnDust(player.x + player.w / 2, plat.y, 6);
+          }
+          player.vy = 0;
+          player.onGround = true;
+          if (plat.type === "moving_jade") {
+            player.ridingPlatform = plat;
+          }
+        }
+      }
+    }
+
+    // Recover squash & stretch smoothly
+    player.scaleX += (1 - player.scaleX) * Math.min(1, dt * 14);
+    player.scaleY += (1 - player.scaleY) * Math.min(1, dt * 14);
+
+    // Update drifting blossom petals
+    for (const p of petals) {
+      p.x += (p.vx + Math.sin(time * 0.9 + p.phase) * 14) * dt;
+      p.y += p.vy * dt;
+      p.rot += dt * 1.4;
+      if (p.x > W + 16) p.x = -12;
+      if (p.y > 616) {
+        p.y = -12;
+        p.x = (p.x + 173) % W;
+      }
+    }
+
+    // Update dust particles
+    for (let i = dustParticles.length - 1; i >= 0; i--) {
+      const d = dustParticles[i];
+      d.x += d.vx * dt;
+      d.y += d.vy * dt;
+      d.vy += 80 * dt;
+      d.life -= dt;
+      if (d.life <= 0) dustParticles.splice(i, 1);
+    }
+  }
+
+  // Drawing helpers
+  function drawSkyAndMountains(time) {
+    const sky = ctx.createLinearGradient(0, 0, 0, H);
+    sky.addColorStop(0, "#1d3d37");
+    sky.addColorStop(0.32, "#39645a");
+    sky.addColorStop(0.62, "#87a994");
+    sky.addColorStop(0.84, "#e6c99b");
+    sky.addColorStop(1, "#c8a274");
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, W, H);
+
+    // Warm morning sun glow
+    const sunX = 960;
+    const sunY = 178;
+    const sunGlow = ctx.createRadialGradient(sunX, sunY, 18, sunX, sunY, 220);
+    sunGlow.addColorStop(0, "rgba(255, 244, 210, 0.95)");
+    sunGlow.addColorStop(0.28, "rgba(248, 219, 158, 0.45)");
+    sunGlow.addColorStop(1, "rgba(248, 219, 158, 0)");
+    ctx.fillStyle = sunGlow;
+    ctx.fillRect(sunX - 240, sunY - 240, 480, 480);
+
+    // Distant misty clouds
+    ctx.fillStyle = "rgba(245, 240, 225, 0.2)";
+    for (let i = 0; i < 4; i++) {
+      const cx = ((i * 360 + time * (8 + i * 2)) % (W + 280)) - 140;
+      const cy = 95 + (i % 2) * 58;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, 110, 22, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx + 55, cy - 10, 70, 18, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Far mountains
+    ctx.fillStyle = "rgba(38, 72, 65, 0.45)";
+    ctx.beginPath();
+    ctx.moveTo(0, 520);
+    ctx.lineTo(140, 310);
+    ctx.lineTo(290, 410);
+    ctx.lineTo(480, 265);
+    ctx.lineTo(680, 390);
+    ctx.lineTo(860, 290);
+    ctx.lineTo(1060, 385);
+    ctx.lineTo(1280, 275);
+    ctx.lineTo(1280, 620);
+    ctx.lineTo(0, 620);
+    ctx.closePath();
+    ctx.fill();
+
+    // Mid mountains
+    ctx.fillStyle = "rgba(28, 58, 52, 0.65)";
+    ctx.beginPath();
+    ctx.moveTo(0, 540);
+    ctx.lineTo(180, 390);
+    ctx.lineTo(390, 465);
+    ctx.lineTo(610, 360);
+    ctx.lineTo(840, 455);
+    ctx.lineTo(1090, 370);
+    ctx.lineTo(1280, 450);
+    ctx.lineTo(1280, 620);
+    ctx.lineTo(0, 620);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  function drawPagoda(cx, baseY, scale = 1) {
+    ctx.save();
+    ctx.translate(cx, baseY);
+    ctx.scale(scale, scale);
+
+    // Base plinth
+    ctx.fillStyle = "#5c6a63";
+    ctx.fillRect(-70, -14, 140, 14);
+    ctx.fillStyle = "#48544e";
+    ctx.fillRect(-82, -4, 164, 8);
+
+    // 3 tiered pagoda stories
+    const tiers = [
+      { w: 96, h: 48, y: -62, roofW: 158 },
+      { w: 74, h: 40, y: -110, roofW: 128 },
+      { w: 54, h: 34, y: -152, roofW: 100 },
+    ];
+
+    for (const t of tiers) {
+      // Walls
+      ctx.fillStyle = "#7c2d23";
+      ctx.fillRect(-t.w / 2, t.y, t.w, t.h);
+      ctx.fillStyle = "#e8d2a2";
+      ctx.fillRect(-t.w / 2 + 10, t.y + 8, t.w - 20, t.h - 14);
+      // Window lattice
+      ctx.strokeStyle = "#6c271f";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(-t.w / 2 + 10, t.y + 8, t.w - 20, t.h - 14);
+      ctx.beginPath();
+      ctx.moveTo(0, t.y + 8);
+      ctx.lineTo(0, t.y + t.h - 6);
+      ctx.stroke();
+
+      // Curved traditional eaves
+      ctx.fillStyle = "#1f4d43";
+      ctx.beginPath();
+      ctx.moveTo(-t.roofW / 2, t.y + 4);
+      ctx.quadraticCurveTo(-t.roofW / 2 + 16, t.y - 6, 0, t.y - 24);
+      ctx.quadraticCurveTo(t.roofW / 2 - 16, t.y - 6, t.roofW / 2, t.y + 4);
+      ctx.quadraticCurveTo(t.roofW / 2 - 20, t.y + 10, t.roofW / 2 - 28, t.y + 6);
+      ctx.lineTo(-t.roofW / 2 + 28, t.y + 6);
+      ctx.quadraticCurveTo(-t.roofW / 2 + 20, t.y + 10, -t.roofW / 2, t.y + 4);
+      ctx.closePath();
+      ctx.fill();
+
+      // Gold ridge accent
+      ctx.strokeStyle = "#d9b468";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-t.roofW / 2 + 6, t.y + 4);
+      ctx.lineTo(t.roofW / 2 - 6, t.y + 4);
+      ctx.stroke();
+    }
+
+    // Spire
+    ctx.fillStyle = "#d9b468";
+    ctx.fillRect(-3, -210, 6, 40);
+    ctx.beginPath();
+    ctx.arc(0, -212, 6, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  function drawBackgroundArchitecture() {
+    // Distant imperial pagoda on left-center terrace ridge
+    drawPagoda(235, 535, 0.92);
+
+    // Distant garden wall & stone balustrade behind lower courtyard
+    ctx.fillStyle = "#7a857e";
+    ctx.fillRect(0, 560, W, 56);
+
+    // Top coping stone
+    ctx.fillStyle = "#a3ada6";
+    ctx.fillRect(0, 554, W, 9);
+
+    // Carved balustrade panels
+    for (let x = 20; x < W; x += 68) {
+      ctx.fillStyle = "#5f6b64";
+      ctx.fillRect(x, 568, 48, 34);
+      ctx.strokeStyle = "#8f9a92";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(x + 4, 572, 40, 26);
+
+      // Post finial
+      ctx.fillStyle = "#95a198";
+      ctx.fillRect(x - 12, 548, 12, 66);
+    }
+
+    // Moon Gate / Shrine Archway on upper-right jade terrace
+    drawMoonGate(1135, 188);
+  }
+
+  function drawMoonGate(cx, baseY) {
+    ctx.save();
+    ctx.translate(cx, baseY);
+
+    // Inner jade shrine glow
+    const glow = ctx.createRadialGradient(0, -64, 10, 0, -64, 78);
+    glow.addColorStop(0, "rgba(116, 232, 188, 0.45)");
+    glow.addColorStop(1, "rgba(116, 232, 188, 0)");
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(0, -64, 78, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Stone arch wall
+    ctx.fillStyle = "#6c7971";
+    ctx.beginPath();
+    ctx.arc(0, -64, 62, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Cutout opening (sky/light tint)
+    ctx.fillStyle = "rgba(232, 248, 236, 0.25)";
+    ctx.beginPath();
+    ctx.arc(0, -60, 44, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Gold circular trim
+    ctx.strokeStyle = "#d9b468";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, -60, 45, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Pillars & curved lintel
+    ctx.fillStyle = "#8a3226";
+    ctx.fillRect(-58, -110, 10, 110);
+    ctx.fillRect(48, -110, 10, 110);
+
+    ctx.fillStyle = "#1f4d43";
+    ctx.beginPath();
+    ctx.moveTo(-78, -108);
+    ctx.quadraticCurveTo(0, -138, 78, -108);
+    ctx.lineTo(66, -98);
+    ctx.quadraticCurveTo(0, -116, -66, -98);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = "#d9b468";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  function drawBamboo(x, baseY, height, swayPhase, time) {
+    const sway = Math.sin(time * 1.1 + swayPhase) * 6;
+    ctx.save();
+    ctx.strokeStyle = "#3f7d55";
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(x, baseY);
+    ctx.quadraticCurveTo(x + sway * 0.5, baseY - height * 0.5, x + sway, baseY - height);
+    ctx.stroke();
+
+    // Bamboo nodes
+    ctx.strokeStyle = "#89b88b";
+    ctx.lineWidth = 2;
+    for (let i = 1; i <= 5; i++) {
+      const t = i / 6;
+      const nx = x + sway * t * t;
+      const ny = baseY - height * t;
+      ctx.beginPath();
+      ctx.moveTo(nx - 4, ny);
+      ctx.lineTo(nx + 4, ny);
+      ctx.stroke();
+    }
+
+    // Bamboo leaf clusters
+    ctx.fillStyle = "#4e9664";
+    for (let i = 3; i <= 6; i++) {
+      const t = i / 6;
+      const lx = x + sway * t * t;
+      const ly = baseY - height * t;
+      for (const dir of [-1, 1]) {
+        ctx.beginPath();
+        ctx.ellipse(lx + dir * 14, ly - 3, 14, 3.5, dir * -0.35, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
+  function drawBlossomTree(x, baseY) {
+    ctx.save();
+    // Trunk
+    ctx.strokeStyle = "#4a332a";
+    ctx.lineWidth = 14;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(x, baseY);
+    ctx.quadraticCurveTo(x - 18, baseY - 60, x + 6, baseY - 120);
+    ctx.stroke();
+
+    // Branches
+    ctx.lineWidth = 7;
+    ctx.beginPath();
+    ctx.moveTo(x - 6, baseY - 76);
+    ctx.lineTo(x - 56, baseY - 128);
+    ctx.moveTo(x + 2, baseY - 94);
+    ctx.lineTo(x + 62, baseY - 136);
+    ctx.stroke();
+
+    // Blossom canopy
+    const puffs = [
+      { ox: -52, oy: -132, r: 34, c: "#f2c6ce" },
+      { ox: -16, oy: -148, r: 42, c: "#f7dce0" },
+      { ox: 28, oy: -142, r: 38, c: "#efc0c9" },
+      { ox: 64, oy: -128, r: 32, c: "#f7d5dc" },
+      { ox: 8, oy: -124, r: 30, c: "#e8b3be" },
+    ];
+    for (const p of puffs) {
+      ctx.fillStyle = p.c;
+      ctx.beginPath();
+      ctx.arc(x + p.ox, baseY + p.oy, p.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawStoneLantern(x, baseY, time) {
+    const flicker = 0.85 + Math.sin(time * 5.2 + x * 0.1) * 0.15;
+    ctx.save();
+    ctx.translate(x, baseY);
+
+    // Base & pedestal
+    ctx.fillStyle = "#69756e";
+    ctx.fillRect(-16, -8, 32, 8);
+    ctx.fillStyle = "#7b877f";
+    ctx.fillRect(-8, -36, 16, 28);
+    ctx.fillStyle = "#69756e";
+    ctx.fillRect(-14, -42, 28, 6);
+
+    // Light box
+    ctx.fillStyle = "#4d5751";
+    ctx.fillRect(-11, -60, 22, 18);
+
+    // Warm lantern flame
+    const glow = ctx.createRadialGradient(0, -51, 2, 0, -51, 36);
+    glow.addColorStop(0, `rgba(255, 224, 140, ${0.75 * flicker})`);
+    glow.addColorStop(1, "rgba(255, 190, 90, 0)");
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(0, -51, 36, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = `rgba(255, 232, 160, ${flicker})`;
+    ctx.fillRect(-6, -56, 12, 10);
+
+    // Curved roof cap
+    ctx.fillStyle = "#5c6861";
+    ctx.beginPath();
+    ctx.moveTo(-22, -59);
+    ctx.quadraticCurveTo(0, -76, 22, -59);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(0, -72, 4, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  function drawStoneTerraceGround(time) {
+    // Main ground slab
+    const g = ctx.createLinearGradient(0, 616, 0, H);
+    g.addColorStop(0, "#7f8c83");
+    g.addColorStop(0.18, "#606c65");
+    g.addColorStop(1, "#39443e");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 616, W, 104);
+
+    // Stone pathway top edge highlight
+    ctx.fillStyle = "#b7c2b9";
+    ctx.fillRect(0, 616, W, 5);
+
+    // Stepping stone tiles
+    for (let x = 0; x < W; x += 80) {
+      ctx.strokeStyle = "rgba(35, 45, 40, 0.45)";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(x + 2, 622, 76, 36);
+      ctx.strokeRect(x - 38, 660, 76, 42);
+    }
+
+    // Koi pond recess in lower-center garden
+    const px = 450;
+    const py = 626;
+    const pw = 360;
+    const ph = 52;
+    const pondGrad = ctx.createLinearGradient(px, py, px, py + ph);
+    pondGrad.addColorStop(0, "#1c6b66");
+    pondGrad.addColorStop(1, "#104242");
+    ctx.fillStyle = pondGrad;
+    ctx.beginPath();
+    ctx.roundRect(px, py, pw, ph, 14);
+    ctx.fill();
+
+    // Pond stone border
+    ctx.strokeStyle = "#95a198";
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    // Animated water ripples
+    ctx.strokeStyle = "rgba(180, 240, 225, 0.28)";
+    ctx.lineWidth = 1.5;
+    for (let i = 0; i < 3; i++) {
+      const rx = px + 80 + i * 105;
+      const ry = py + 26;
+      const r = 10 + ((time * 12 + i * 9) % 24);
+      ctx.beginPath();
+      ctx.ellipse(rx, ry, r, r * 0.35, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Lily pads
+    ctx.fillStyle = "#3f8c5f";
+    for (const lp of [
+      { x: px + 55, y: py + 32, r: 10 },
+      { x: px + 295, y: py + 24, r: 12 },
+      { x: px + 185, y: py + 38, r: 9 },
+    ]) {
+      ctx.beginPath();
+      ctx.arc(lp.x, lp.y, lp.r, 0.2, Math.PI * 1.9);
+      ctx.lineTo(lp.x, lp.y);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+
+  function drawMovingPlatformTracks() {
+    ctx.save();
+    for (const mp of movingPlatforms) {
+      const cx = mp.baseX + mp.w / 2;
+      const cy = mp.baseY + mp.h / 2;
+      const x1 = mp.axis === "x" ? cx - mp.range : cx;
+      const y1 = mp.axis === "x" ? cy : cy - mp.range;
+      const x2 = mp.axis === "x" ? cx + mp.range : cx;
+      const y2 = mp.axis === "x" ? cy : cy + mp.range;
+
+      // Dashed stone/gold track rail
+      ctx.strokeStyle = "rgba(217, 180, 104, 0.35)";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([6, 6]);
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Endpoint cadence markers (glow brighter when platform reverses)
+      for (const pt of [
+        { x: x1, y: y1 },
+        { x: x2, y: y2 },
+      ]) {
+        ctx.fillStyle = `rgba(240, 215, 154, ${0.4 + mp.pauseGlow * 0.5})`;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, 4.5 + mp.pauseGlow * 2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
+  function drawJadePlatforms(time) {
+    drawMovingPlatformTracks();
+    const sheen = (Math.sin(time * 1.8) + 1) * 0.5;
+    const allJade = [...jadePlatforms, ...movingPlatforms];
+    for (const p of allJade) {
+      const isMoving = p.axis !== undefined;
+
+      // Soft drop shadow
+      ctx.fillStyle = "rgba(10, 25, 20, 0.28)";
+      ctx.beginPath();
+      ctx.roundRect(p.x + 4, p.y + 6, p.w, p.h, 7);
+      ctx.fill();
+
+      // Main translucent-feel jade slab (slightly brighter teal for moving slabs)
+      const jg = ctx.createLinearGradient(p.x, p.y, p.x, p.y + p.h);
+      jg.addColorStop(0, isMoving ? "#7ee8c7" : "#6ad1ab");
+      jg.addColorStop(0.35, isMoving ? "#35b592" : "#2f9e79");
+      jg.addColorStop(1, isMoving ? "#1b6b58" : "#185c48");
+      ctx.fillStyle = jg;
+      ctx.beginPath();
+      ctx.roundRect(p.x, p.y, p.w, p.h, 6);
+      ctx.fill();
+
+      // Top polished highlight
+      ctx.fillStyle = `rgba(215, 255, 238, ${0.38 + sheen * 0.16})`;
+      ctx.fillRect(p.x + 6, p.y + 3, p.w - 12, 4);
+
+      // Gold imperial trim (pulses subtly on cadence reversal)
+      ctx.strokeStyle = isMoving
+        ? `rgba(240, 215, 154, ${0.8 + p.pauseGlow * 0.2})`
+        : "#d9b468";
+      ctx.lineWidth = isMoving ? 2.5 : 2;
+      ctx.beginPath();
+      ctx.roundRect(p.x + 1, p.y + 1, p.w - 2, p.h - 2, 6);
+      ctx.stroke();
+
+      if (isMoving) {
+        // Timing & cadence bar along bottom edge of moving platform
+        const barW = p.w - 24;
+        const barX = p.x + 12;
+        const barY = p.y + p.h - 7;
+        ctx.fillStyle = "rgba(12, 32, 26, 0.55)";
+        ctx.fillRect(barX, barY, barW, 3);
+        ctx.fillStyle = `rgba(250, 224, 150, ${0.7 + p.pauseGlow * 0.3})`;
+        ctx.fillRect(barX, barY, barW * p.progress, 3);
+        // Moving phase pip
+        ctx.beginPath();
+        ctx.arc(barX + barW * p.progress, barY + 1.5, 3, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        // Subtle carved diamond emblem in center for static platforms
+        const cx = p.x + p.w / 2;
+        const cy = p.y + p.h / 2 + 1;
+        ctx.fillStyle = "rgba(240, 215, 154, 0.6)";
+        ctx.beginPath();
+        ctx.moveTo(cx, cy - 5);
+        ctx.lineTo(cx + 6, cy);
+        ctx.lineTo(cx, cy + 5);
+        ctx.lineTo(cx - 6, cy);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+  }
+
+  function drawPetalsAndDust() {
+    // Drifting blossom petals
+    for (const p of petals) {
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.rot);
+      ctx.fillStyle = "rgba(248, 210, 218, 0.85)";
+      ctx.beginPath();
+      ctx.ellipse(0, 0, p.r * 1.4, p.r * 0.75, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Jump/land dust puffs
+    for (const d of dustParticles) {
+      const alpha = Math.max(0, d.life / d.maxLife);
+      ctx.fillStyle = `rgba(225, 235, 222, ${alpha * 0.65})`;
+      ctx.beginPath();
+      ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function drawPlayer(time) {
+    const cx = player.x + player.w / 2;
+    const bottom = player.y + player.h;
+    const moving = Math.abs(player.vx) > 15 && player.onGround;
+    const bob = moving ? Math.abs(Math.sin(player.walkTime)) * -3.5 : Math.sin(time * 3) * -1.2;
+
+    ctx.save();
+    ctx.translate(cx, bottom);
+    ctx.scale(player.facing * player.scaleX, player.scaleY);
+
+    // Contact shadow
+    ctx.fillStyle = "rgba(0, 0, 0, 0.25)";
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 16, 4.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Flowing crimson sash
+    const sashWave = Math.sin(time * 7 + player.walkTime) * 4;
+    ctx.fillStyle = "#b83a2d";
+    ctx.beginPath();
+    ctx.moveTo(-6, -24 + bob);
+    ctx.quadraticCurveTo(-18, -18 + sashWave + bob, -22, -8 + bob);
+    ctx.lineTo(-15, -6 + bob);
+    ctx.quadraticCurveTo(-12, -16 + sashWave + bob, -2, -20 + bob);
+    ctx.closePath();
+    ctx.fill();
+
+    // Robe body (ivory & jade trim)
+    ctx.fillStyle = "#eef0e6";
+    ctx.beginPath();
+    ctx.moveTo(-12, -2 + bob);
+    ctx.lineTo(-9, -32 + bob);
+    ctx.lineTo(9, -32 + bob);
+    ctx.lineTo(13, -2 + bob);
+    ctx.closePath();
+    ctx.fill();
+
+    // Jade robe sash & edge
+    ctx.fillStyle = "#2b8a6b";
+    ctx.fillRect(-10, -24 + bob, 20, 6);
+    ctx.fillStyle = "#d9b468";
+    ctx.fillRect(-10, -19 + bob, 20, 2);
+
+    // Head
+    ctx.fillStyle = "#f2cfb0";
+    ctx.beginPath();
+    ctx.arc(0, -39 + bob, 8.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Eye
+    ctx.fillStyle = "#222";
+    ctx.beginPath();
+    ctx.arc(3.5, -40 + bob, 1.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Traditional bamboo conical hat
+    ctx.fillStyle = "#c9a45c";
+    ctx.beginPath();
+    ctx.moveTo(-20, -43 + bob);
+    ctx.quadraticCurveTo(0, -61 + bob, 20, -43 + bob);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = "#8a682f";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  function render(time) {
+    drawSkyAndMountains(time);
+    drawBackgroundArchitecture();
+
+    // Decorative garden elements (behind jade platforms)
+    drawBamboo(48, 616, 210, 0.2, time);
+    drawBamboo(72, 616, 175, 1.5, time);
+    drawBamboo(1210, 616, 230, 0.9, time);
+    drawBamboo(1238, 616, 185, 2.1, time);
+    drawBlossomTree(1070, 616);
+
+    // Ground & stone lanterns
+    drawStoneTerraceGround(time);
+    drawStoneLantern(330, 616, time);
+    drawStoneLantern(890, 616, time);
+
+    // Jade platforms
+    drawJadePlatforms(time);
+
+    // Player & ambient effects
+    drawPlayer(time);
+    drawPetalsAndDust();
+  }
+
+  // Main fixed-canvas game loop
+  let lastTime = 0;
+  function gameLoop(timestamp) {
+    const time = timestamp / 1000;
+    const dt = Math.min(0.05, lastTime ? time - lastTime : 1 / 60);
+    lastTime = time;
+
+    update(dt, time);
+    render(time);
+    requestAnimationFrame(gameLoop);
+  }
+
+  requestAnimationFrame(gameLoop);
+})();
