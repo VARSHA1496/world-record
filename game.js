@@ -400,7 +400,17 @@
   }
 
   let currentLevel = 1;
+  let level2Unlocked = false;
   let screenShake = 0;
+
+  function updateLevelSelectButtons() {
+    const l2Btn = document.getElementById("btnPlayL2");
+    if (!l2Btn) return;
+    l2Btn.disabled = !level2Unlocked;
+    l2Btn.textContent = level2Unlocked
+      ? "Level 2 · Final Sanctum"
+      : "Level 2 · Locked (Clear L1)";
+  }
 
   // Level 2 cracking stone counterweights (now moving & synchronized to metronome)
   const crackingBlocks = [
@@ -1016,6 +1026,8 @@
       if (Math.hypot(px - level1.gateX, py - (level1.gateY - 52)) < 48) {
         if (currentLevel === 1 && !level1.completed) {
           level1.completed = true;
+          level2Unlocked = true;
+          updateLevelSelectButtons();
           lastPuzzleBonus = 500;
           lastSpeedBonus = Math.max(0, Math.round((60 - levelElapsed) * 10));
           totalScore += lastPuzzleBonus + lastSpeedBonus;
@@ -2619,6 +2631,28 @@
     ctx.restore();
   }
 
+  function drawLevelProgressIndicator() {
+    ctx.save();
+    const x = W - 156;
+    const y = 22;
+    ctx.fillStyle = "rgba(10, 28, 23, 0.84)";
+    ctx.beginPath();
+    ctx.roundRect(x, y, 128, 28, 14);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(217, 180, 104, 0.55)";
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+
+    const l1Icon = level1.completed || level2Unlocked ? "✓" : "●";
+    const l2Icon = level2.completed ? "✓" : level2Unlocked ? "●" : "🔒";
+    ctx.fillStyle = "#f0d79a";
+    ctx.font = "bold 11px ui-monospace, monospace";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(`L1 ${l1Icon}  —  L2 ${l2Icon}`, x + 64, y + 14.5);
+    ctx.restore();
+  }
+
   function render(time) {
     ctx.save();
     if (screenShake > 0.1) {
@@ -2666,6 +2700,7 @@
     drawJadeTabletMetronome();
     drawLevel1Hud();
     drawChallengeHintBanner();
+    drawLevelProgressIndicator();
     ctx.restore();
   }
 
@@ -2789,7 +2824,10 @@
   document.getElementById("btnInstructions").addEventListener("click", () => showSubpanel(instructionsPanelEl));
   document.getElementById("btnExit").addEventListener("click", () => showSubpanel(exitPanelEl));
   document.getElementById("btnPlayL1").addEventListener("click", () => startGame(1));
-  document.getElementById("btnPlayL2").addEventListener("click", () => startGame(2));
+  document.getElementById("btnPlayL2").addEventListener("click", () => {
+    if (level2Unlocked) startGame(2);
+  });
+  updateLevelSelectButtons();
   btnMusicEl.addEventListener("click", toggleMusic);
 
   // Main fixed-canvas game loop
