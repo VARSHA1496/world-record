@@ -1715,15 +1715,34 @@
     ctx.textBaseline = "top";
     ctx.fillText("JADE METRONOME · DRAG WEIGHTS", m.x + m.w / 2, m.y + 8);
 
-    // Connecting glowing conduit between the two nodes
+    // Connecting glowing conduit between the two nodes (turns bright jade when synced)
     const n0 = m.nodes[0];
     const n1 = m.nodes[1];
-    ctx.strokeStyle = "rgba(126, 232, 199, 0.35)";
-    ctx.lineWidth = 3;
+    const synced = isNodeMatched(0) && isNodeMatched(1);
+    ctx.strokeStyle = synced ? "#7ee8c7" : "rgba(126, 232, 199, 0.35)";
+    ctx.lineWidth = synced ? 4.5 : 3;
     ctx.beginPath();
     ctx.moveTo(n0.cx, n0.pivotY);
     ctx.lineTo(n1.cx, n1.pivotY);
     ctx.stroke();
+
+    // Synchronization success indicator badge on conduit
+    if (synced) {
+      const mx = (n0.cx + n1.cx) / 2;
+      const my = n0.pivotY - 12;
+      ctx.fillStyle = "rgba(18, 68, 54, 0.96)";
+      ctx.beginPath();
+      ctx.roundRect(mx - 34, my - 9, 68, 17, 8);
+      ctx.fill();
+      ctx.strokeStyle = "#7ee8c7";
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+      ctx.fillStyle = "#c8ffeb";
+      ctx.font = "bold 9px ui-monospace, monospace";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("SYNCED ✓", mx, my);
+    }
 
     // Draw each metronome node & pendulum
     for (let i = 0; i < m.nodes.length; i++) {
@@ -1752,6 +1771,17 @@
       ctx.moveTo(guideX, tTop);
       ctx.lineTo(guideX, tBot);
       ctx.stroke();
+
+      // Multiple pendulum weight notch positions (5 tick marks along rod)
+      ctx.strokeStyle = "rgba(240, 215, 154, 0.45)";
+      ctx.lineWidth = 1.2;
+      for (let k = 0; k < 5; k++) {
+        const ny = minY + (k / 4) * (maxY - minY);
+        ctx.beginPath();
+        ctx.moveTo(guideX - 5, ny);
+        ctx.lineTo(guideX + 5, ny);
+        ctx.stroke();
+      }
 
       // Arc track behind pendulum
       ctx.strokeStyle = "rgba(217, 180, 104, 0.25)";
@@ -1821,7 +1851,12 @@
 
       ctx.fillStyle = "#eef5ee";
       ctx.font = "11px ui-monospace, monospace";
-      ctx.fillText(`${node.bpm} BPM`, node.cx, node.pivotY + 12);
+      const zoneLabel = node.weightPos < 0.34 ? "SLOW" : node.weightPos < 0.67 ? "MED" : "FAST";
+      const zoneColor = zoneLabel === "SLOW" ? "#7cd4e2" : zoneLabel === "MED" ? "#f0d79a" : "#ff9b7a";
+      ctx.fillText(`${node.bpm} BPM`, node.cx - 16, node.pivotY + 12);
+      ctx.fillStyle = zoneColor;
+      ctx.font = "bold 9px ui-monospace, monospace";
+      ctx.fillText(zoneLabel, node.cx + 26, node.pivotY + 13);
     }
 
     ctx.restore();
