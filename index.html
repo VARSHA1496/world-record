@@ -27,6 +27,47 @@
 
     <main class="canvas-frame">
       <canvas id="gameCanvas" width="1280" height="720"></canvas>
+
+      <!-- Phase 8: Ancient Chinese Temple Main Menu Overlay -->
+      <section id="mainMenu" class="menu-overlay" aria-label="Main Menu">
+        <div class="menu-card">
+          <div class="menu-seal">玉</div>
+          <h2 class="menu-title">Jade Temple</h2>
+          <p class="menu-tagline">Imperial Terrace Gardens · Metronome Puzzle</p>
+
+          <div class="menu-buttons">
+            <button id="btnStart" class="menu-btn primary" type="button">Start Game</button>
+            <button id="btnLevels" class="menu-btn" type="button">Level Selection</button>
+            <button id="btnInstructions" class="menu-btn" type="button">Instructions</button>
+            <button id="btnExit" class="menu-btn subtle" type="button">Exit</button>
+          </div>
+
+          <div id="levelPanel" class="menu-subpanel hidden">
+            <h3>Select Level</h3>
+            <div class="subpanel-grid">
+              <button id="btnPlayL1" class="menu-btn" type="button">Level 1 · Terrace Gardens</button>
+              <button id="btnPlayL2" class="menu-btn" type="button">Level 2 · Final Sanctum</button>
+            </div>
+          </div>
+
+          <div id="instructionsPanel" class="menu-subpanel hidden">
+            <h3>Instructions</h3>
+            <ul class="instructions-list">
+              <li><strong>Move:</strong> A / D or Left / Right Arrow</li>
+              <li><strong>Jump:</strong> W, Up Arrow, or Space</li>
+              <li><strong>Metronome:</strong> Drag weights A &amp; B up/down to match the gold target zones.</li>
+              <li><strong>Goal:</strong> Harmonize both tempos to open the Moon Gate and enter it.</li>
+              <li><strong>Level 2:</strong> Watch for shifting tempos, rotating spotlight, and cracking counterweights.</li>
+            </ul>
+          </div>
+
+          <div id="exitPanel" class="menu-subpanel hidden">
+            <p class="exit-text">Thank you for visiting the Jade Temple. Close this tab or click Start Game to return.</p>
+          </div>
+
+          <button id="btnMusic" class="music-toggle" type="button">♫ Music: OFF (Click to Play)</button>
+        </div>
+      </section>
     </main>
   </div>
 

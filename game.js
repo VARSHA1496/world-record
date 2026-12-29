@@ -42,6 +42,7 @@
     if (code === "Digit1") switchLevel(1);
     if (code === "Digit2") switchLevel(2);
     if (code === "KeyL") spotlight.enabled = !spotlight.enabled;
+    if (code === "Escape") showMainMenu();
     if (code === "Enter" && level1.completed && currentLevel === 1) switchLevel(2);
   });
 
@@ -1287,68 +1288,149 @@
   function drawPlayer(time) {
     const cx = player.x + player.w / 2;
     const bottom = player.y + player.h;
-    const moving = Math.abs(player.vx) > 15 && player.onGround;
-    const bob = moving ? Math.abs(Math.sin(player.walkTime)) * -3.5 : Math.sin(time * 3) * -1.2;
+    const speed = Math.abs(player.vx);
+
+    // Determine smooth animation state: idle, walk, run, jump, fall, land
+    let state = "idle";
+    if (!player.onGround) {
+      state = player.vy < 0 ? "jump" : "fall";
+    } else if (player.scaleY < 0.92) {
+      state = "land";
+    } else if (speed > 195) {
+      state = "run";
+    } else if (speed > 15) {
+      state = "walk";
+    }
+
+    const strideRate = state === "run" ? 1.35 : 0.95;
+    const stride = state === "run" || state === "walk" ? Math.sin(player.walkTime * strideRate) : 0;
+    const bob =
+      state === "run"
+        ? Math.abs(Math.sin(player.walkTime * strideRate)) * -5
+        : state === "walk"
+        ? Math.abs(Math.sin(player.walkTime * strideRate)) * -3
+        : state === "land"
+        ? 3.5
+        : Math.sin(time * 2.8) * -1.4;
+    const lean = state === "run" ? 0.14 : state === "walk" ? 0.06 : state === "jump" ? -0.05 : state === "fall" ? 0.05 : 0;
+    const legSwing =
+      state === "jump"
+        ? -0.35
+        : state === "fall"
+        ? 0.28
+        : stride * (state === "run" ? 0.65 : 0.38);
 
     ctx.save();
     ctx.translate(cx, bottom);
     ctx.scale(player.facing * player.scaleX, player.scaleY);
 
-    // Contact shadow
-    ctx.fillStyle = "rgba(0, 0, 0, 0.25)";
+    // Contact shadow (fades slightly when jumping high)
+    ctx.fillStyle = player.onGround ? "rgba(0, 0, 0, 0.28)" : "rgba(0, 0, 0, 0.12)";
     ctx.beginPath();
-    ctx.ellipse(0, 0, 16, 4.5, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, 0, state === "land" ? 19 : 15, 4.5, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Flowing crimson sash
-    const sashWave = Math.sin(time * 7 + player.walkTime) * 4;
+    ctx.rotate(lean);
+
+    // Articulated back leg & boot
+    ctx.save();
+    ctx.translate(-3, -14 + bob);
+    ctx.rotate(-legSwing);
+    ctx.fillStyle = "#263632";
+    ctx.fillRect(-3.5, 0, 7, 11);
+    ctx.fillStyle = "#3b2c22";
+    ctx.fillRect(-3.5, 9, 9, 5);
+    ctx.restore();
+
+    // Articulated front leg & boot
+    ctx.save();
+    ctx.translate(3, -14 + bob);
+    ctx.rotate(legSwing);
+    ctx.fillStyle = "#2d403b";
+    ctx.fillRect(-3.5, 0, 7, 11);
+    ctx.fillStyle = "#4a3629";
+    ctx.fillRect(-3.5, 9, 9, 5);
+    ctx.restore();
+
+    // Flowing crimson waist sash & tail
+    const sashLift = state === "fall" ? -10 : state === "jump" ? 6 : 0;
+    const sashWave = Math.sin(time * (state === "run" ? 12 : 6.5) + player.walkTime) * 5;
     ctx.fillStyle = "#b83a2d";
     ctx.beginPath();
     ctx.moveTo(-6, -24 + bob);
-    ctx.quadraticCurveTo(-18, -18 + sashWave + bob, -22, -8 + bob);
-    ctx.lineTo(-15, -6 + bob);
-    ctx.quadraticCurveTo(-12, -16 + sashWave + bob, -2, -20 + bob);
+    ctx.quadraticCurveTo(-20, -18 + sashWave + sashLift + bob, -26 - speed * 0.03, -8 + sashLift + bob);
+    ctx.lineTo(-19 - speed * 0.02, -4 + sashLift + bob);
+    ctx.quadraticCurveTo(-13, -14 + sashWave + bob, -2, -20 + bob);
     ctx.closePath();
     ctx.fill();
 
-    // Robe body (ivory & jade trim)
+    // Layered explorer robe / tunic
     ctx.fillStyle = "#eef0e6";
     ctx.beginPath();
-    ctx.moveTo(-12, -2 + bob);
-    ctx.lineTo(-9, -32 + bob);
-    ctx.lineTo(9, -32 + bob);
-    ctx.lineTo(13, -2 + bob);
+    ctx.moveTo(-12, -8 + bob);
+    ctx.lineTo(-9, -34 + bob);
+    ctx.lineTo(9, -34 + bob);
+    ctx.lineTo(13, -8 + bob);
     ctx.closePath();
     ctx.fill();
 
-    // Jade robe sash & edge
+    // Embroidered jade lapel & gold hem
     ctx.fillStyle = "#2b8a6b";
     ctx.fillRect(-10, -24 + bob, 20, 6);
     ctx.fillStyle = "#d9b468";
     ctx.fillRect(-10, -19 + bob, 20, 2);
+    ctx.fillRect(-12, -10 + bob, 24, 2);
+
+    // Explorer satchel on back
+    ctx.fillStyle = "#7a5230";
+    ctx.fillRect(-12, -29 + bob, 7, 10);
+    ctx.fillStyle = "#d9b468";
+    ctx.fillRect(-11, -25 + bob, 5, 2);
+
+    // Swinging front arm & sleeve
+    ctx.save();
+    ctx.translate(4, -30 + bob);
+    ctx.rotate(-legSwing * 0.8 + (state === "jump" ? -0.9 : state === "fall" ? -0.5 : 0));
+    ctx.fillStyle = "#e2e6d8";
+    ctx.fillRect(-3.5, 0, 7, 12);
+    ctx.fillStyle = "#2b8a6b";
+    ctx.fillRect(-3.5, 9, 7, 3);
+    ctx.restore();
 
     // Head
     ctx.fillStyle = "#f2cfb0";
     ctx.beginPath();
-    ctx.arc(0, -39 + bob, 8.5, 0, Math.PI * 2);
+    ctx.arc(0, -40 + bob, 8.5, 0, Math.PI * 2);
     ctx.fill();
 
-    // Eye
+    // Dark hair & braid
+    ctx.fillStyle = "#1f1d1c";
+    ctx.beginPath();
+    ctx.arc(-2, -42 + bob, 8, Math.PI * 0.7, Math.PI * 1.9);
+    ctx.fill();
+
+    // Eye (focused expression)
     ctx.fillStyle = "#222";
     ctx.beginPath();
-    ctx.arc(3.5, -40 + bob, 1.5, 0, Math.PI * 2);
+    ctx.arc(3.5, -40.5 + bob, 1.5, 0, Math.PI * 2);
     ctx.fill();
 
-    // Traditional bamboo conical hat
+    // Traditional bamboo conical hat with gold finial
     ctx.fillStyle = "#c9a45c";
     ctx.beginPath();
-    ctx.moveTo(-20, -43 + bob);
-    ctx.quadraticCurveTo(0, -61 + bob, 20, -43 + bob);
+    ctx.moveTo(-21, -44 + bob);
+    ctx.quadraticCurveTo(0, -63 + bob, 21, -44 + bob);
     ctx.closePath();
     ctx.fill();
     ctx.strokeStyle = "#8a682f";
     ctx.lineWidth = 1.5;
     ctx.stroke();
+
+    // Gold hat finial
+    ctx.fillStyle = "#f0d79a";
+    ctx.beginPath();
+    ctx.arc(0, -54 + bob, 2.5, 0, Math.PI * 2);
+    ctx.fill();
 
     ctx.restore();
   }
@@ -1752,6 +1834,89 @@
     drawLevel1Hud();
     ctx.restore();
   }
+
+  // Phase 8: Main Menu & Ambient Pentatonic Temple Music (Web Audio API)
+  const mainMenuEl = document.getElementById("mainMenu");
+  const levelPanelEl = document.getElementById("levelPanel");
+  const instructionsPanelEl = document.getElementById("instructionsPanel");
+  const exitPanelEl = document.getElementById("exitPanel");
+  const btnMusicEl = document.getElementById("btnMusic");
+
+  let inMenu = true;
+
+  function showSubpanel(target) {
+    levelPanelEl.classList.toggle("hidden", target !== levelPanelEl);
+    instructionsPanelEl.classList.toggle("hidden", target !== instructionsPanelEl);
+    exitPanelEl.classList.toggle("hidden", target !== exitPanelEl);
+  }
+
+  function startGame(lvl = 1) {
+    inMenu = false;
+    mainMenuEl.classList.add("hidden");
+    showSubpanel(null);
+    switchLevel(lvl);
+  }
+
+  function showMainMenu() {
+    inMenu = true;
+    mainMenuEl.classList.remove("hidden");
+    showSubpanel(null);
+  }
+
+  // Soft procedural Chinese pentatonic melody
+  let audioCtx = null;
+  let musicTimer = null;
+  let musicPlaying = false;
+  let noteStep = 0;
+  const pentatonicFreqs = [261.63, 293.66, 329.63, 392.0, 440.0, 523.25, 440.0, 392.0];
+
+  function playPluck(freq) {
+    if (!audioCtx) return;
+    const now = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(freq, now);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.exponentialRampToValueAtTime(0.08, now + 0.03);
+    gain.gain.exponentialRampToValueAtTime(0.0008, now + 1.15);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start(now);
+    osc.stop(now + 1.2);
+  }
+
+  function toggleMusic() {
+    if (musicPlaying) {
+      musicPlaying = false;
+      clearInterval(musicTimer);
+      musicTimer = null;
+      btnMusicEl.textContent = "♫ Music: OFF (Click to Play)";
+      return;
+    }
+    if (!audioCtx) {
+      const AudioContextCls = window.AudioContext || window.webkitAudioContext;
+      if (!AudioContextCls) return;
+      audioCtx = new AudioContextCls();
+    }
+    if (audioCtx.state === "suspended") audioCtx.resume();
+    musicPlaying = true;
+    btnMusicEl.textContent = "♫ Music: ON (Click to Mute)";
+    playPluck(pentatonicFreqs[noteStep % pentatonicFreqs.length]);
+    noteStep += 1;
+    musicTimer = setInterval(() => {
+      playPluck(pentatonicFreqs[noteStep % pentatonicFreqs.length]);
+      noteStep += 1;
+    }, 900);
+  }
+
+  document.getElementById("btnStart").addEventListener("click", () => startGame(1));
+  document.getElementById("btnLevels").addEventListener("click", () => showSubpanel(levelPanelEl));
+  document.getElementById("btnInstructions").addEventListener("click", () => showSubpanel(instructionsPanelEl));
+  document.getElementById("btnExit").addEventListener("click", () => showSubpanel(exitPanelEl));
+  document.getElementById("btnPlayL1").addEventListener("click", () => startGame(1));
+  document.getElementById("btnPlayL2").addEventListener("click", () => startGame(2));
+  btnMusicEl.addEventListener("click", toggleMusic);
 
   // Main fixed-canvas game loop
   let lastTime = 0;
