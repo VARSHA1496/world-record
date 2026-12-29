@@ -310,8 +310,42 @@
     return pos >= t.min && pos <= t.max;
   }
 
+  // Phase 14: Collectible jade crystals & resonance chimes
+  const collectibles = [
+    { x: 195, y: 486, kind: "crystal", collected: false, value: 100 },
+    { x: 440, y: 418, kind: "crystal", collected: false, value: 100 },
+    { x: 415, y: 282, kind: "chime", collected: false, value: 150 },
+    { x: 1055, y: 430, kind: "crystal", collected: false, value: 100 },
+    { x: 645, y: 198, kind: "chime", collected: false, value: 150 },
+  ];
+  const floatingTexts = [];
+  let totalScore = 0;
+
+  function resetCollectibles() {
+    for (const c of collectibles) c.collected = false;
+    floatingTexts.length = 0;
+  }
+
+  function playPickupChime(kind) {
+    if (!audioCtx || !musicPlaying) return;
+    const freq = kind === "chime" ? 880 : 659.25;
+    const now = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(freq, now);
+    osc.frequency.exponentialRampToValueAtTime(freq * 1.25, now + 0.12);
+    gain.gain.setValueAtTime(0.08, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.4);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start(now);
+    osc.stop(now + 0.42);
+  }
+
   function resetLevel() {
     level1.completed = false;
+    resetCollectibles();
     resetPlayer();
   }
 
@@ -520,6 +554,7 @@
       b.prevX = b.baseX;
       b.prevY = b.baseY;
     }
+    resetCollectibles();
     resetPlayer();
   }
 
@@ -809,6 +844,32 @@
     // Recover squash & stretch smoothly
     player.scaleX += (1 - player.scaleX) * Math.min(1, dt * 14);
     player.scaleY += (1 - player.scaleY) * Math.min(1, dt * 14);
+
+    // Collect jade crystals & resonance chimes
+    const pcx = player.x + player.w / 2;
+    const pcy = player.y + player.h / 2;
+    for (const c of collectibles) {
+      if (c.collected) continue;
+      if (Math.hypot(pcx - c.x, pcy - c.y) < 30) {
+        c.collected = true;
+        totalScore += c.value;
+        playPickupChime(c.kind);
+        spawnDust(c.x, c.y, 7);
+        floatingTexts.push({
+          x: c.x,
+          y: c.y - 10,
+          text: c.kind === "chime" ? `+${c.value} CHIME` : `+${c.value}`,
+          color: c.kind === "chime" ? "#f0d79a" : "#7ee8c7",
+          life: 1.0,
+        });
+      }
+    }
+    for (let i = floatingTexts.length - 1; i >= 0; i--) {
+      const ft = floatingTexts[i];
+      ft.y -= 34 * dt;
+      ft.life -= dt;
+      if (ft.life <= 0) floatingTexts.splice(i, 1);
+    }
 
     // Check Level 1 cadence matching & Moon Gate completion
     const matchedA = isNodeMatched(0);
@@ -1889,6 +1950,14 @@
     ctx.font = "bold 11px Georgia, serif";
     const bpmA = metronome.nodes[0].bpm;
     const bpmB = metronome.nodes[1].bpm;
+    const gotItems = collectibles.filter((c) => c.collected).length;
+    ctx.fillStyle = "#7ee8c7";
+    ctx.font = "bold 10px ui-monospace, monospace";
+    ctx.textAlign = "right";
+    ctx.fillText(`ITEMS ${gotItems}/${collectibles.length} · ${totalScore} PTS`, x + w - 10, y + 10);
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#f0d79a";
+    ctx.font = "bold 11px Georgia, serif";
     if (currentLevel === 2) {
       const remaining = crackingBlocks.filter((b) => !b.collapsed).length;
       const nextShift = Math.max(0, Math.ceil(level2.shiftInterval - level2.shiftTimer));
@@ -2152,6 +2221,68 @@
     }
   }
 
+  function drawCollectibles(time) {
+    for (const c of collectibles) {
+      if (c.collected) continue;
+      const bob = Math.sin(time * 3.4 + c.x * 0.05) * 4;
+      const cy = c.y + bob;
+      ctx.save();
+      ctx.translate(c.x, cy);
+
+      if (c.kind === "crystal") {
+        // Glowing jade crystal diamond
+        const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, 20);
+        glow.addColorStop(0, "rgba(126, 232, 199, 0.7)");
+        glow.addColorStop(1, "rgba(126, 232, 199, 0)");
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(0, 0, 20, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = "#5ae0b5";
+        ctx.beginPath();
+        ctx.moveTo(0, -11);
+        ctx.lineTo(8, 0);
+        ctx.lineTo(0, 11);
+        ctx.lineTo(-8, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = "#d9fff2";
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      } else {
+        // Golden resonance chime orb
+        const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, 22);
+        glow.addColorStop(0, "rgba(240, 215, 154, 0.78)");
+        glow.addColorStop(1, "rgba(240, 215, 154, 0)");
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(0, 0, 22, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = "#f0d79a";
+        ctx.beginPath();
+        ctx.arc(0, 0, 8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "#fff8df";
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // Floating score reward popups
+    for (const ft of floatingTexts) {
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, ft.life);
+      ctx.fillStyle = ft.color;
+      ctx.font = "bold 12px ui-monospace, monospace";
+      ctx.textAlign = "center";
+      ctx.fillText(ft.text, ft.x, ft.y);
+      ctx.restore();
+    }
+  }
+
   function render(time) {
     ctx.save();
     if (screenShake > 0.1) {
@@ -2180,10 +2311,11 @@
     drawFloatingPaperLantern(785, 152, 1.8, time);
     drawFloatingPaperLantern(1060, 108, 2.9, time);
 
-    // Jade platforms, advanced platforms & Level 2 cracking stone counterweights
+    // Jade platforms, advanced platforms, collectibles & Level 2 cracking stone counterweights
     drawJadePlatforms(time);
     drawAdvancedPlatforms();
     drawCrackingCounterweights();
+    drawCollectibles(time);
 
     // Player & ambient effects
     drawPlayer(time);
