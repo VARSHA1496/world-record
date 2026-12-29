@@ -36,9 +36,12 @@
       keys.jumpHeld = true;
     }
     if (code === "KeyR") {
-      if (level1.completed) resetLevel();
-      else resetPlayer();
+      if (currentLevel === 2) resetLevel2();
+      else resetLevel();
     }
+    if (code === "Digit1") switchLevel(1);
+    if (code === "Digit2") switchLevel(2);
+    if (code === "Enter" && level1.completed && currentLevel === 1) switchLevel(2);
   });
 
   window.addEventListener("keyup", (e) => {
@@ -325,8 +328,154 @@
     spawnDust(player.x + player.w / 2, player.y + player.h, 8);
   }
 
+  let currentLevel = 1;
+  let screenShake = 0;
+
+  // Level 2 cracking stone counterweights (progressive cracking & collapse)
+  const crackingBlocks = [
+    { x: 255, y: 470, w: 72, h: 28, cracks: 0, maxCracks: 3, progress: 0, collapsed: false, shake: 0 },
+    { x: 525, y: 342, w: 76, h: 28, cracks: 0, maxCracks: 3, progress: 0, collapsed: false, shake: 0 },
+    { x: 760, y: 274, w: 72, h: 28, cracks: 0, maxCracks: 3, progress: 0, collapsed: false, shake: 0 },
+  ];
+
+  // Level 2 extra moving platforms with distinct cadences
+  const level2ExtraPlatforms = [
+    {
+      id: "l2-fast-h",
+      nodeIndex: 0,
+      x: 420,
+      y: 506,
+      prevX: 420,
+      prevY: 506,
+      w: 130,
+      h: 26,
+      baseX: 460,
+      baseY: 506,
+      axis: "x",
+      range: 110,
+      phaseOffset: Math.PI * 0.65,
+      speedMult: 1.45,
+      progress: 0,
+      pauseGlow: 0,
+      type: "moving_jade",
+    },
+    {
+      id: "l2-slow-v",
+      nodeIndex: 1,
+      x: 935,
+      y: 350,
+      prevX: 935,
+      prevY: 350,
+      w: 120,
+      h: 26,
+      baseX: 935,
+      baseY: 355,
+      axis: "y",
+      range: 105,
+      phaseOffset: Math.PI * 1.1,
+      speedMult: 0.8,
+      progress: 0,
+      pauseGlow: 0,
+      type: "moving_jade",
+    },
+  ];
+
+  const level2 = {
+    completed: false,
+    shiftTimer: 0,
+    shiftInterval: 7.0,
+    shiftCount: 0,
+    rubble: [],
+  };
+
+  function getActiveMovingPlatforms() {
+    return currentLevel === 2 ? [...movingPlatforms, ...level2ExtraPlatforms] : movingPlatforms;
+  }
+
+  function getActiveCrackingBlocks() {
+    return currentLevel === 2 ? crackingBlocks.filter((b) => !b.collapsed) : [];
+  }
+
+  function getActiveSolidPlatforms() {
+    return [
+      ...groundPlatforms,
+      ...jadePlatforms.map((p) => ({ ...p, type: "jade" })),
+      ...getActiveMovingPlatforms().map((p) => Object.assign(p, { type: "moving_jade" })),
+      ...getActiveCrackingBlocks().map((b) => Object.assign(b, { type: "cracking_stone" })),
+    ];
+  }
+
+  function spawnRubble(x, y, w, h, count = 10) {
+    for (let i = 0; i < count; i++) {
+      level2.rubble.push({
+        x: x + Math.random() * w,
+        y: y + Math.random() * h,
+        vx: (Math.random() - 0.5) * 140,
+        vy: -60 - Math.random() * 90,
+        size: 4 + Math.random() * 5,
+        life: 0.9 + Math.random() * 0.4,
+      });
+    }
+  }
+
+  function resetLevel2() {
+    level2.completed = false;
+    level2.shiftTimer = 0;
+    level2.shiftCount = 0;
+    level2.rubble = [];
+    for (const b of crackingBlocks) {
+      b.cracks = 0;
+      b.progress = 0;
+      b.collapsed = false;
+      b.shake = 0;
+    }
+    resetPlayer();
+  }
+
+  function switchLevel(lvl) {
+    currentLevel = lvl;
+    level1.completed = false;
+    level2.completed = false;
+    if (lvl === 2) {
+      level1.targets = [
+        { min: 0.55, max: 0.75 },
+        { min: 0.35, max: 0.55 },
+      ];
+      resetLevel2();
+    } else {
+      level1.targets = [
+        { min: 0.62, max: 0.84 },
+        { min: 0.22, max: 0.44 },
+      ];
+      resetLevel();
+    }
+  }
+
   // Update simulation
   function update(dt, time) {
+    screenShake = Math.max(0, screenShake - dt * 20);
+
+    // Level 2 shifting metronome tempos (periodic target shift + gentle tempo drift)
+    if (currentLevel === 2 && !level2.completed) {
+      level2.shiftTimer += dt;
+      if (level2.shiftTimer >= level2.shiftInterval) {
+        level2.shiftTimer = 0;
+        level2.shiftCount += 1;
+        const aCenter = 0.28 + ((level2.shiftCount * 0.37) % 0.52);
+        const bCenter = 0.25 + ((level2.shiftCount * 0.29) % 0.55);
+        level1.targets = [
+          { min: Math.max(0.08, aCenter - 0.11), max: Math.min(0.92, aCenter + 0.11) },
+          { min: Math.max(0.08, bCenter - 0.11), max: Math.min(0.92, bCenter + 0.11) },
+        ];
+        // Subtle nudge on pendulum weights to force re-timing
+        for (const n of metronome.nodes) {
+          n.weightPos = Math.max(0.08, Math.min(0.92, n.weightPos + (Math.random() - 0.5) * 0.14));
+          syncNodeTempo(n);
+        }
+        screenShake = 3;
+      }
+    }
+
     // Advance jade tablet metronome nodes continuously so tempo changes never jump platforms
     for (const node of metronome.nodes) {
       const prevSin = Math.sin(node.phase);
@@ -340,11 +489,13 @@
     }
 
     // Update moving platforms synchronized to their linked metronome node
-    for (const mp of movingPlatforms) {
+    const activeMoving = getActiveMovingPlatforms();
+    for (const mp of activeMoving) {
       mp.prevX = mp.x;
       mp.prevY = mp.y;
       const node = metronome.nodes[mp.nodeIndex];
-      const wave = Math.sin(node.phase + mp.phaseOffset);
+      const mult = mp.speedMult || 1;
+      const wave = Math.sin(node.phase * mult + mp.phaseOffset);
       mp.progress = (wave + 1) * 0.5;
       // Glow brightest near reversal endpoints (cadence cue)
       mp.pauseGlow = Math.pow(Math.abs(wave), 6);
@@ -354,6 +505,42 @@
       } else {
         mp.x = mp.baseX;
         mp.y = mp.baseY + wave * mp.range;
+      }
+    }
+
+    // Update Level 2 cracking stone counterweights
+    if (currentLevel === 2) {
+      for (const b of crackingBlocks) {
+        if (b.collapsed) continue;
+        const standingOn =
+          player.onGround &&
+          player.ridingPlatform === b;
+        // Progressive cracking: slow ambient pressure + fast cracking when stood upon
+        const rate = standingOn ? 0.95 : 0.04;
+        b.progress += rate * dt;
+        b.shake = standingOn ? 1 : Math.max(0, b.shake - dt * 4);
+        const newStage = Math.min(b.maxCracks, Math.floor(b.progress));
+        if (newStage > b.cracks) {
+          b.cracks = newStage;
+          spawnRubble(b.x, b.y, b.w, b.h, newStage === b.maxCracks ? 16 : 6);
+          if (b.cracks >= b.maxCracks) {
+            b.collapsed = true;
+            screenShake = 8;
+            if (player.ridingPlatform === b) {
+              player.ridingPlatform = null;
+              player.onGround = false;
+            }
+          }
+        }
+      }
+
+      for (let i = level2.rubble.length - 1; i >= 0; i--) {
+        const r = level2.rubble[i];
+        r.x += r.vx * dt;
+        r.y += r.vy * dt;
+        r.vy += 420 * dt;
+        r.life -= dt;
+        if (r.life <= 0) level2.rubble.splice(i, 1);
       }
     }
 
@@ -435,7 +622,7 @@
     player.onGround = false;
     player.ridingPlatform = null;
 
-    for (const plat of solidPlatforms) {
+    for (const plat of getActiveSolidPlatforms()) {
       const overlapX = player.x + player.w > plat.x + 2 && player.x < plat.x + plat.w - 2;
       if (!overlapX) continue;
 
@@ -451,7 +638,7 @@
           player.onGround = true;
         }
       } else {
-        // Static and moving jade platforms behave as crisp top-solid terrace ledges
+        // Static, moving jade, and cracking stone platforms behave as crisp top-solid ledges
         const prevPlatTop = plat.prevY !== undefined ? plat.prevY : plat.y;
         const landed =
           player.vy >= 0 &&
@@ -466,7 +653,7 @@
           }
           player.vy = 0;
           player.onGround = true;
-          if (plat.type === "moving_jade") {
+          if (plat.type === "moving_jade" || plat.type === "cracking_stone") {
             player.ridingPlatform = plat;
           }
         }
@@ -483,12 +670,17 @@
     level1.cadencesMatched = matchedA && matchedB;
     level1.gateGlow += ((level1.cadencesMatched ? 1 : 0.15) - level1.gateGlow) * Math.min(1, dt * 4);
 
-    if (!level1.completed && level1.cadencesMatched) {
+    if (level1.cadencesMatched) {
       const px = player.x + player.w / 2;
       const py = player.y + player.h / 2;
       if (Math.hypot(px - level1.gateX, py - (level1.gateY - 52)) < 48) {
-        level1.completed = true;
-        spawnDust(level1.gateX, level1.gateY - 20, 14);
+        if (currentLevel === 1 && !level1.completed) {
+          level1.completed = true;
+          spawnDust(level1.gateX, level1.gateY - 20, 14);
+        } else if (currentLevel === 2 && !level2.completed) {
+          level2.completed = true;
+          spawnDust(level1.gateX, level1.gateY - 20, 20);
+        }
       }
     }
 
@@ -912,7 +1104,7 @@
 
   function drawMovingPlatformTracks() {
     ctx.save();
-    for (const mp of movingPlatforms) {
+    for (const mp of getActiveMovingPlatforms()) {
       const cx = mp.baseX + mp.w / 2;
       const cy = mp.baseY + mp.h / 2;
       const x1 = mp.axis === "x" ? cx - mp.range : cx;
@@ -947,7 +1139,7 @@
   function drawJadePlatforms(time) {
     drawMovingPlatformTracks();
     const sheen = (Math.sin(time * 1.8) + 1) * 0.5;
-    const allJade = [...jadePlatforms, ...movingPlatforms];
+    const allJade = [...jadePlatforms, ...getActiveMovingPlatforms()];
     for (const p of allJade) {
       const isMoving = p.axis !== undefined;
 
@@ -1272,32 +1464,45 @@
     ctx.textBaseline = "top";
     ctx.fillStyle = "#f0d79a";
     ctx.font = "bold 11px Georgia, serif";
-    ctx.fillText("LEVEL 1 · COUNTERWEIGHTS: INTACT (0 CRACKING)", x + 12, y + 10);
+    if (currentLevel === 2) {
+      const remaining = crackingBlocks.filter((b) => !b.collapsed).length;
+      const nextShift = Math.max(0, Math.ceil(level2.shiftInterval - level2.shiftTimer));
+      ctx.fillText(`LEVEL 2 · FINAL CHALLENGE`, x + 12, y + 10);
+      ctx.font = "11px ui-monospace, monospace";
+      ctx.fillStyle = remaining > 1 ? "#f0d79a" : "#ff8a7a";
+      ctx.fillText(`Counterweights: ${remaining}/${crackingBlocks.length} intact`, x + 12, y + 30);
+      ctx.fillStyle = "#7ee8c7";
+      ctx.fillText(`Next tempo shift: ${nextShift}s`, x + 12, y + 46);
+      ctx.fillStyle = level1.cadencesMatched ? "#7ee8c7" : "#dbe6df";
+      ctx.fillText(level1.cadencesMatched ? "✓ Gate Open — Reach Moon Gate!" : "○ Match gold target zones", x + 12, y + 62);
+    } else {
+      ctx.fillText("LEVEL 1 · COUNTERWEIGHTS: INTACT (0 CRACKING)", x + 12, y + 10);
 
-    const step1 = level1.draggedWeight ? "✓" : "○";
-    const step2 = level1.cadencesMatched ? "✓" : "○";
-    const step3 = level1.completed ? "✓" : "○";
+      const step1 = level1.draggedWeight ? "✓" : "○";
+      const step2 = level1.cadencesMatched ? "✓" : "○";
+      const step3 = level1.completed ? "✓" : "○";
 
-    ctx.font = "11px ui-monospace, monospace";
-    ctx.fillStyle = level1.draggedWeight ? "#7ee8c7" : "#dbe6df";
-    ctx.fillText(`${step1} 1. Drag pendulum weights (A & B)`, x + 12, y + 30);
+      ctx.font = "11px ui-monospace, monospace";
+      ctx.fillStyle = level1.draggedWeight ? "#7ee8c7" : "#dbe6df";
+      ctx.fillText(`${step1} 1. Drag pendulum weights (A & B)`, x + 12, y + 30);
 
-    ctx.fillStyle = level1.cadencesMatched ? "#7ee8c7" : "#dbe6df";
-    ctx.fillText(`${step2} 2. Match gold target zones`, x + 12, y + 46);
+      ctx.fillStyle = level1.cadencesMatched ? "#7ee8c7" : "#dbe6df";
+      ctx.fillText(`${step2} 2. Match gold target zones`, x + 12, y + 46);
 
-    ctx.fillStyle = level1.completed ? "#7ee8c7" : level1.cadencesMatched ? "#f0d79a" : "#9db3aa";
-    ctx.fillText(`${step3} 3. Enter the Moon Gate`, x + 12, y + 62);
+      ctx.fillStyle = level1.completed ? "#7ee8c7" : level1.cadencesMatched ? "#f0d79a" : "#9db3aa";
+      ctx.fillText(`${step3} 3. Enter the Moon Gate`, x + 12, y + 62);
+    }
 
-    // Subtle completion banner when Level 1 is cleared
-    if (level1.completed) {
+    // Subtle completion banner when Level 1 or Level 2 is cleared
+    if (level1.completed || level2.completed) {
       ctx.fillStyle = "rgba(8, 22, 18, 0.72)";
       ctx.fillRect(0, 0, W, H);
 
-      const bx = W / 2 - 210;
-      const by = H / 2 - 80;
+      const bx = W / 2 - 220;
+      const by = H / 2 - 82;
       ctx.fillStyle = "rgba(16, 46, 38, 0.96)";
       ctx.beginPath();
-      ctx.roundRect(bx, by, 420, 160, 12);
+      ctx.roundRect(bx, by, 440, 164, 12);
       ctx.fill();
       ctx.strokeStyle = "#d9b468";
       ctx.lineWidth = 2.5;
@@ -1306,21 +1511,87 @@
       ctx.textAlign = "center";
       ctx.fillStyle = "#f0d79a";
       ctx.font = "bold 24px Georgia, serif";
-      ctx.fillText("Level 1 Complete", W / 2, by + 32);
+      ctx.fillText(level2.completed ? "Temple Mastered!" : "Level 1 Complete", W / 2, by + 32);
 
       ctx.fillStyle = "#7ee8c7";
       ctx.font = "13px ui-monospace, monospace";
-      ctx.fillText("Cadences Harmonized · 0 Cracking Counterweights", W / 2, by + 72);
+      ctx.fillText(
+        level2.completed
+          ? "Final Sanctum Cleared Under Pressure"
+          : "Cadences Harmonized · 0 Cracking Counterweights",
+        W / 2,
+        by + 72
+      );
 
       ctx.fillStyle = "#dbe6df";
       ctx.font = "13px system-ui, sans-serif";
-      ctx.fillText("Press R to replay Level 1", W / 2, by + 112);
+      ctx.fillText(
+        level2.completed ? "Press R to replay · Press 1 for Level 1" : "Press Enter or 2 for Level 2 · R to replay",
+        W / 2,
+        by + 114
+      );
     }
 
     ctx.restore();
   }
 
+  function drawCrackingCounterweights() {
+    if (currentLevel !== 2) return;
+    for (const b of crackingBlocks) {
+      if (b.collapsed) continue;
+      const jx = (Math.random() - 0.5) * b.shake * 3.5;
+      const jy = (Math.random() - 0.5) * b.shake * 2;
+      ctx.save();
+      ctx.translate(jx, jy);
+
+      // Stone slab body (darkens as it cracks)
+      const shade = b.cracks === 0 ? "#858f88" : b.cracks === 1 ? "#6f756e" : "#5a514c";
+      ctx.fillStyle = shade;
+      ctx.beginPath();
+      ctx.roundRect(b.x, b.y, b.w, b.h, 5);
+      ctx.fill();
+
+      ctx.strokeStyle = b.cracks >= 2 ? "#e07a5f" : "#b8c0b9";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // Progressive crack lines
+      if (b.cracks >= 1) {
+        ctx.strokeStyle = "#261f1d";
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(b.x + b.w * 0.28, b.y);
+        ctx.lineTo(b.x + b.w * 0.42, b.y + b.h * 0.55);
+        ctx.lineTo(b.x + b.w * 0.35, b.y + b.h);
+        ctx.stroke();
+      }
+      if (b.cracks >= 2) {
+        ctx.strokeStyle = "#1b1412";
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(b.x + b.w * 0.72, b.y);
+        ctx.lineTo(b.x + b.w * 0.58, b.y + b.h * 0.48);
+        ctx.lineTo(b.x + b.w * 0.76, b.y + b.h);
+        ctx.moveTo(b.x + b.w * 0.42, b.y + b.h * 0.55);
+        ctx.lineTo(b.x + b.w * 0.58, b.y + b.h * 0.48);
+        ctx.stroke();
+      }
+
+      ctx.restore();
+    }
+
+    // Falling rubble chunks
+    for (const r of level2.rubble) {
+      ctx.fillStyle = "#6e6862";
+      ctx.fillRect(r.x, r.y, r.size, r.size);
+    }
+  }
+
   function render(time) {
+    ctx.save();
+    if (screenShake > 0.1) {
+      ctx.translate((Math.random() - 0.5) * screenShake * 1.5, (Math.random() - 0.5) * screenShake * 1.5);
+    }
     drawSkyAndMountains(time);
     drawBackgroundArchitecture();
 
@@ -1336,16 +1607,18 @@
     drawStoneLantern(330, 616, time);
     drawStoneLantern(890, 616, time);
 
-    // Jade platforms
+    // Jade platforms & Level 2 cracking stone counterweights
     drawJadePlatforms(time);
+    drawCrackingCounterweights();
 
     // Player & ambient effects
     drawPlayer(time);
     drawPetalsAndDust();
 
-    // Jade Tablet Metronome & Level 1 objective HUD
+    // Jade Tablet Metronome & Level objective HUD
     drawJadeTabletMetronome();
     drawLevel1Hud();
+    ctx.restore();
   }
 
   // Main fixed-canvas game loop
