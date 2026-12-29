@@ -560,6 +560,22 @@
     ];
   }
 
+  // Shockwaves created when a stone counterweight collapses
+  const shockwaves = [];
+
+  function triggerCollapseShockwave(bx, by) {
+    shockwaves.push({ x: bx, y: by, r: 10, maxR: 170, alpha: 1 });
+    // Affect nearby intact cracking stone counterweights (chain-reaction stress)
+    for (const other of crackingBlocks) {
+      if (other.collapsed) continue;
+      const dist = Math.hypot(other.x + other.w / 2 - bx, other.y + other.h / 2 - by);
+      if (dist < 280) {
+        other.progress = Math.min(other.maxCracks - 0.05, other.progress + 0.35);
+        other.shake = 1;
+      }
+    }
+  }
+
   function spawnRubble(x, y, w, h, count = 10) {
     for (let i = 0; i < count; i++) {
       level2.rubble.push({
@@ -738,7 +754,8 @@
           }
           if (b.cracks >= b.maxCracks) {
             b.collapsed = true;
-            screenShake = 8;
+            screenShake = 10;
+            triggerCollapseShockwave(b.x + b.w / 2, b.y + b.h / 2);
             if (player.ridingPlatform === b) {
               player.ridingPlatform = null;
               player.onGround = false;
@@ -754,6 +771,13 @@
         r.vy += 420 * dt;
         r.life -= dt;
         if (r.life <= 0) level2.rubble.splice(i, 1);
+      }
+
+      for (let i = shockwaves.length - 1; i >= 0; i--) {
+        const sw = shockwaves[i];
+        sw.r += 320 * dt;
+        sw.alpha = Math.max(0, 1 - sw.r / sw.maxR);
+        if (sw.r >= sw.maxR) shockwaves.splice(i, 1);
       }
 
       // Lose condition: all cracking stone counterweights collapsed before clearing Level 2
@@ -2194,6 +2218,32 @@
         ctx.stroke();
       }
 
+      ctx.fillStyle = b.cracks === 0 ? "#d9e2dc" : b.cracks === 1 ? "#f0d79a" : "#ff9b7a";
+      ctx.font = "bold 8px ui-monospace, monospace";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      const stageLabel = b.cracks === 0 ? "INTACT" : b.cracks === 1 ? "CRACK 1" : "CRIT!";
+      ctx.fillText(stageLabel, b.x + b.w / 2, b.y + b.h / 2);
+
+      // Tiny crack progress bar along bottom edge
+      const pct = Math.min(1, b.progress / b.maxCracks);
+      ctx.fillStyle = "rgba(0,0,0,0.45)";
+      ctx.fillRect(b.x + 6, b.y + b.h - 4, b.w - 12, 2.5);
+      ctx.fillStyle = b.cracks >= 2 ? "#ff6b57" : "#f0d79a";
+      ctx.fillRect(b.x + 6, b.y + b.h - 4, (b.w - 12) * pct, 2.5);
+
+      ctx.restore();
+    }
+
+    // Expanding shockwaves from collapsed counterweights
+    for (const sw of shockwaves) {
+      ctx.save();
+      ctx.globalAlpha = sw.alpha * 0.7;
+      ctx.strokeStyle = "#f0b47a";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(sw.x, sw.y, sw.r, 0, Math.PI * 2);
+      ctx.stroke();
       ctx.restore();
     }
 
