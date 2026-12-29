@@ -881,9 +881,154 @@
     ctx.restore();
   }
 
-  function drawBackgroundArchitecture() {
-    // Distant imperial pagoda on left-center terrace ridge
+  function drawWaterfallAndMist(time) {
+    // Cascading mountain waterfall feeding the imperial terrace pond
+    const wx = 588;
+    const wy = 390;
+    const ww = 76;
+    const wh = 232;
+
+    const wfGrad = ctx.createLinearGradient(wx, wy, wx + ww, wy);
+    wfGrad.addColorStop(0, "rgba(120, 210, 200, 0.22)");
+    wfGrad.addColorStop(0.5, "rgba(195, 245, 238, 0.42)");
+    wfGrad.addColorStop(1, "rgba(120, 210, 200, 0.22)");
+    ctx.fillStyle = wfGrad;
+    ctx.fillRect(wx, wy, ww, wh);
+
+    // Animated falling water streaks
+    ctx.strokeStyle = "rgba(235, 255, 250, 0.5)";
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 6; i++) {
+      const sx = wx + 8 + i * 12;
+      const offset = (time * 130 + i * 47) % wh;
+      ctx.beginPath();
+      ctx.moveTo(sx, wy + offset);
+      ctx.lineTo(sx, wy + Math.min(wh, offset + 34));
+      ctx.stroke();
+    }
+
+    // Soft rising mist puffs at base of waterfall
+    for (let i = 0; i < 4; i++) {
+      const mx = wx + 12 + i * 18 + Math.sin(time * 1.4 + i) * 8;
+      const my = 612 - ((time * 14 + i * 12) % 24);
+      const mr = 14 + Math.sin(time * 1.8 + i) * 4;
+      ctx.fillStyle = "rgba(220, 245, 238, 0.2)";
+      ctx.beginPath();
+      ctx.arc(mx, my, mr, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function drawTemplePavilion(cx, baseY, scale = 1) {
+    ctx.save();
+    ctx.translate(cx, baseY);
+    ctx.scale(scale, scale);
+
+    // Stone base
+    ctx.fillStyle = "#5c6a63";
+    ctx.fillRect(-62, -10, 124, 10);
+
+    // Red lacquered pillars
+    ctx.fillStyle = "#8a3226";
+    ctx.fillRect(-46, -64, 8, 54);
+    ctx.fillRect(38, -64, 8, 54);
+    ctx.fillRect(-16, -64, 6, 54);
+    ctx.fillRect(10, -64, 6, 54);
+
+    // Warm inner sanctuary glow
+    ctx.fillStyle = "rgba(255, 212, 130, 0.18)";
+    ctx.fillRect(-40, -58, 80, 48);
+
+    // Sweeping curved pavilion roof
+    ctx.fillStyle = "#1f4d43";
+    ctx.beginPath();
+    ctx.moveTo(-82, -62);
+    ctx.quadraticCurveTo(-52, -74, 0, -98);
+    ctx.quadraticCurveTo(52, -74, 82, -62);
+    ctx.quadraticCurveTo(60, -56, 48, -60);
+    ctx.lineTo(-48, -60);
+    ctx.quadraticCurveTo(-60, -56, -82, -62);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = "#d9b468";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-76, -62);
+    ctx.lineTo(76, -62);
+    ctx.stroke();
+
+    // Hanging red lantern under eaves
+    ctx.fillStyle = "#c93b2b";
+    ctx.beginPath();
+    ctx.ellipse(0, -48, 6, 8, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#f7d47c";
+    ctx.fillRect(-2, -41, 4, 3);
+
+    ctx.restore();
+  }
+
+  function drawAncientStatue(x, baseY) {
+    ctx.save();
+    ctx.translate(x, baseY);
+
+    // Pedestal
+    ctx.fillStyle = "#6c7870";
+    ctx.fillRect(-18, -12, 36, 12);
+    ctx.fillStyle = "#87948b";
+    ctx.fillRect(-14, -18, 28, 6);
+
+    // Guardian stone lion silhouette
+    ctx.fillStyle = "#7a857e";
+    ctx.beginPath();
+    ctx.roundRect(-11, -40, 22, 22, 6);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(0, -46, 10, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Subtle carved brow/mane highlight
+    ctx.strokeStyle = "#9aa69e";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(0, -46, 7, Math.PI, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  function drawFloatingPaperLantern(x, baseY, phase, time) {
+    const bob = Math.sin(time * 1.4 + phase) * 8;
+    const drift = Math.cos(time * 0.8 + phase) * 6;
+    const lx = x + drift;
+    const ly = baseY + bob;
+
+    ctx.save();
+    const glow = ctx.createRadialGradient(lx, ly, 2, lx, ly, 26);
+    glow.addColorStop(0, "rgba(255, 200, 110, 0.55)");
+    glow.addColorStop(1, "rgba(255, 160, 70, 0)");
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(lx, ly, 26, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = "#d14b36";
+    ctx.beginPath();
+    ctx.ellipse(lx, ly, 7, 9, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#ffd98a";
+    ctx.fillRect(lx - 3, ly + 8, 6, 3);
+    ctx.restore();
+  }
+
+  function drawBackgroundArchitecture(time = 0) {
+    // Cascading waterfall behind terrace balustrade
+    drawWaterfallAndMist(time);
+
+    // Distant imperial pagoda on left ridge & pavilion on right ridge
     drawPagoda(235, 535, 0.92);
+    drawTemplePavilion(980, 554, 0.95);
 
     // Distant garden wall & stone balustrade behind lower courtyard
     ctx.fillStyle = "#7a857e";
@@ -1143,6 +1288,22 @@
       ctx.beginPath();
       ctx.arc(lp.x, lp.y, lp.r, 0.2, Math.PI * 1.9);
       ctx.lineTo(lp.x, lp.y);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Animated swimming koi fish inside the pond
+    for (let i = 0; i < 2; i++) {
+      const fx = px + 90 + ((time * (26 + i * 10) + i * 140) % 210);
+      const fy = py + 18 + i * 18 + Math.sin(time * 2.5 + i) * 3;
+      ctx.fillStyle = i === 0 ? "#f28444" : "#f7f3e8";
+      ctx.beginPath();
+      ctx.ellipse(fx, fy, 8, 3.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(fx - 7, fy);
+      ctx.lineTo(fx - 13, fy - 4);
+      ctx.lineTo(fx - 13, fy + 4);
       ctx.closePath();
       ctx.fill();
     }
@@ -1804,19 +1965,27 @@
       ctx.translate((Math.random() - 0.5) * screenShake * 1.5, (Math.random() - 0.5) * screenShake * 1.5);
     }
     drawSkyAndMountains(time);
-    drawBackgroundArchitecture();
+    drawBackgroundArchitecture(time);
 
     // Decorative garden elements (behind jade platforms)
     drawBamboo(48, 616, 210, 0.2, time);
     drawBamboo(72, 616, 175, 1.5, time);
     drawBamboo(1210, 616, 230, 0.9, time);
     drawBamboo(1238, 616, 185, 2.1, time);
+    drawBlossomTree(165, 616);
     drawBlossomTree(1070, 616);
 
-    // Ground & stone lanterns
+    // Ground, ancient guardian statues & stone lanterns
     drawStoneTerraceGround(time);
+    drawAncientStatue(395, 616);
+    drawAncientStatue(845, 616);
     drawStoneLantern(330, 616, time);
     drawStoneLantern(890, 616, time);
+
+    // Floating red paper lanterns
+    drawFloatingPaperLantern(470, 128, 0.3, time);
+    drawFloatingPaperLantern(785, 152, 1.8, time);
+    drawFloatingPaperLantern(1060, 108, 2.9, time);
 
     // Jade platforms & Level 2 cracking stone counterweights
     drawJadePlatforms(time);
