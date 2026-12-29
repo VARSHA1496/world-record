@@ -35,7 +35,10 @@
       if (!keys.jumpHeld) keys.jumpPressed = true;
       keys.jumpHeld = true;
     }
-    if (code === "KeyR") resetPlayer();
+    if (code === "KeyR") {
+      if (level1.completed) resetLevel();
+      else resetPlayer();
+    }
   });
 
   window.addEventListener("keyup", (e) => {
@@ -141,6 +144,9 @@
     const clamped = Math.max(minY, Math.min(maxY, my));
     node.weightPos = (clamped - minY) / (maxY - minY);
     syncNodeTempo(node);
+    if (typeof level1 !== "undefined") {
+      level1.draggedWeight = true;
+    }
   }
 
   canvas.addEventListener("mousedown", (e) => {
@@ -276,6 +282,33 @@
     scaleY: 1,
     ridingPlatform: null,
   };
+
+  // Level 1 state (introductory single-screen puzzle, no cracking stone counterweights)
+  const level1 = {
+    name: "Level 1 · Imperial Terrace",
+    crackingCounterweights: 0,
+    draggedWeight: false,
+    cadencesMatched: false,
+    completed: false,
+    gateX: 1135,
+    gateY: 188,
+    gateGlow: 0,
+    targets: [
+      { min: 0.62, max: 0.84 }, // Node A target zone (faster horizontal rhythm)
+      { min: 0.22, max: 0.44 }, // Node B target zone (slower vertical lift)
+    ],
+  };
+
+  function isNodeMatched(idx) {
+    const pos = metronome.nodes[idx].weightPos;
+    const t = level1.targets[idx];
+    return pos >= t.min && pos <= t.max;
+  }
+
+  function resetLevel() {
+    level1.completed = false;
+    resetPlayer();
+  }
 
   function resetPlayer() {
     player.x = 90;
@@ -443,6 +476,21 @@
     // Recover squash & stretch smoothly
     player.scaleX += (1 - player.scaleX) * Math.min(1, dt * 14);
     player.scaleY += (1 - player.scaleY) * Math.min(1, dt * 14);
+
+    // Check Level 1 cadence matching & Moon Gate completion
+    const matchedA = isNodeMatched(0);
+    const matchedB = isNodeMatched(1);
+    level1.cadencesMatched = matchedA && matchedB;
+    level1.gateGlow += ((level1.cadencesMatched ? 1 : 0.15) - level1.gateGlow) * Math.min(1, dt * 4);
+
+    if (!level1.completed && level1.cadencesMatched) {
+      const px = player.x + player.w / 2;
+      const py = player.y + player.h / 2;
+      if (Math.hypot(px - level1.gateX, py - (level1.gateY - 52)) < 48) {
+        level1.completed = true;
+        spawnDust(level1.gateX, level1.gateY - 20, 14);
+      }
+    }
 
     // Update drifting blossom petals
     for (const p of petals) {
@@ -628,13 +676,14 @@
     ctx.save();
     ctx.translate(cx, baseY);
 
-    // Inner jade shrine glow
-    const glow = ctx.createRadialGradient(0, -64, 10, 0, -64, 78);
-    glow.addColorStop(0, "rgba(116, 232, 188, 0.45)");
+    // Inner jade shrine glow (intensifies when Level 1 cadences are matched)
+    const glowStrength = 0.25 + level1.gateGlow * 0.55;
+    const glow = ctx.createRadialGradient(0, -64, 10, 0, -64, 86);
+    glow.addColorStop(0, `rgba(116, 232, 188, ${glowStrength})`);
     glow.addColorStop(1, "rgba(116, 232, 188, 0)");
     ctx.fillStyle = glow;
     ctx.beginPath();
-    ctx.arc(0, -64, 78, 0, Math.PI * 2);
+    ctx.arc(0, -64, 86, 0, Math.PI * 2);
     ctx.fill();
 
     // Stone arch wall
@@ -1103,10 +1152,32 @@
     ctx.stroke();
 
     // Draw each metronome node & pendulum
-    for (const node of m.nodes) {
+    for (let i = 0; i < m.nodes.length; i++) {
+      const node = m.nodes[i];
+      const matched = isNodeMatched(i);
+      const target = level1.targets[i];
       const angle = Math.sin(node.phase) * 0.46;
       const wc = getWeightCoords(node);
       const active = m.draggingNode === node || m.hoveredNode === node;
+
+      // Vertical target cadence zone indicator beside the pendulum
+      const minY = node.pivotY - (node.rodLen - 10);
+      const maxY = node.pivotY - 24;
+      const tTop = minY + target.min * (maxY - minY);
+      const tBot = minY + target.max * (maxY - minY);
+      const guideX = node.cx + (i === 0 ? -42 : 42);
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(guideX, minY);
+      ctx.lineTo(guideX, maxY);
+      ctx.stroke();
+      ctx.strokeStyle = matched ? "#7ee8c7" : "#f0d79a";
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(guideX, tTop);
+      ctx.lineTo(guideX, tBot);
+      ctx.stroke();
 
       // Arc track behind pendulum
       ctx.strokeStyle = "rgba(217, 180, 104, 0.25)";
@@ -1182,6 +1253,73 @@
     ctx.restore();
   }
 
+  function drawLevel1Hud() {
+    ctx.save();
+    const x = 336;
+    const y = 22;
+    const w = 310;
+    const h = 84;
+
+    ctx.fillStyle = "rgba(10, 28, 23, 0.86)";
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, 8);
+    ctx.fill();
+    ctx.strokeStyle = level1.cadencesMatched ? "#7ee8c7" : "rgba(217, 180, 104, 0.65)";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    ctx.textAlign = "left";
+    ctx.textBaseline = "top";
+    ctx.fillStyle = "#f0d79a";
+    ctx.font = "bold 11px Georgia, serif";
+    ctx.fillText("LEVEL 1 · COUNTERWEIGHTS: INTACT (0 CRACKING)", x + 12, y + 10);
+
+    const step1 = level1.draggedWeight ? "✓" : "○";
+    const step2 = level1.cadencesMatched ? "✓" : "○";
+    const step3 = level1.completed ? "✓" : "○";
+
+    ctx.font = "11px ui-monospace, monospace";
+    ctx.fillStyle = level1.draggedWeight ? "#7ee8c7" : "#dbe6df";
+    ctx.fillText(`${step1} 1. Drag pendulum weights (A & B)`, x + 12, y + 30);
+
+    ctx.fillStyle = level1.cadencesMatched ? "#7ee8c7" : "#dbe6df";
+    ctx.fillText(`${step2} 2. Match gold target zones`, x + 12, y + 46);
+
+    ctx.fillStyle = level1.completed ? "#7ee8c7" : level1.cadencesMatched ? "#f0d79a" : "#9db3aa";
+    ctx.fillText(`${step3} 3. Enter the Moon Gate`, x + 12, y + 62);
+
+    // Subtle completion banner when Level 1 is cleared
+    if (level1.completed) {
+      ctx.fillStyle = "rgba(8, 22, 18, 0.72)";
+      ctx.fillRect(0, 0, W, H);
+
+      const bx = W / 2 - 210;
+      const by = H / 2 - 80;
+      ctx.fillStyle = "rgba(16, 46, 38, 0.96)";
+      ctx.beginPath();
+      ctx.roundRect(bx, by, 420, 160, 12);
+      ctx.fill();
+      ctx.strokeStyle = "#d9b468";
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#f0d79a";
+      ctx.font = "bold 24px Georgia, serif";
+      ctx.fillText("Level 1 Complete", W / 2, by + 32);
+
+      ctx.fillStyle = "#7ee8c7";
+      ctx.font = "13px ui-monospace, monospace";
+      ctx.fillText("Cadences Harmonized · 0 Cracking Counterweights", W / 2, by + 72);
+
+      ctx.fillStyle = "#dbe6df";
+      ctx.font = "13px system-ui, sans-serif";
+      ctx.fillText("Press R to replay Level 1", W / 2, by + 112);
+    }
+
+    ctx.restore();
+  }
+
   function render(time) {
     drawSkyAndMountains(time);
     drawBackgroundArchitecture();
@@ -1205,8 +1343,9 @@
     drawPlayer(time);
     drawPetalsAndDust();
 
-    // Jade Tablet Metronome HUD assembly
+    // Jade Tablet Metronome & Level 1 objective HUD
     drawJadeTabletMetronome();
+    drawLevel1Hud();
   }
 
   // Main fixed-canvas game loop
