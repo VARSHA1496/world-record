@@ -400,6 +400,7 @@
 
   const level2 = {
     completed: false,
+    failed: false,
     shiftTimer: 0,
     shiftInterval: 7.0,
     shiftCount: 0,
@@ -438,6 +439,7 @@
 
   function resetLevel2() {
     level2.completed = false;
+    level2.failed = false;
     level2.shiftTimer = 0;
     level2.shiftCount = 0;
     level2.rubble = [];
@@ -446,6 +448,10 @@
       b.progress = 0;
       b.collapsed = false;
       b.shake = 0;
+      b.x = b.baseX;
+      b.y = b.baseY;
+      b.prevX = b.baseX;
+      b.prevY = b.baseY;
     }
     resetPlayer();
   }
@@ -474,6 +480,10 @@
   // Update simulation
   function update(dt, time) {
     screenShake = Math.max(0, screenShake - dt * 20);
+
+    if (level1.completed || level2.completed || level2.failed) {
+      return;
+    }
 
     // Level 2 shifting metronome tempos (periodic target shift + gentle tempo drift)
     if (currentLevel === 2 && !level2.completed) {
@@ -571,6 +581,11 @@
         r.vy += 420 * dt;
         r.life -= dt;
         if (r.life <= 0) level2.rubble.splice(i, 1);
+      }
+
+      // Lose condition: all cracking stone counterweights collapsed before clearing Level 2
+      if (!level2.completed && crackingBlocks.every((b) => b.collapsed)) {
+        level2.failed = true;
       }
     }
 
@@ -1494,19 +1509,21 @@
     ctx.textBaseline = "top";
     ctx.fillStyle = "#f0d79a";
     ctx.font = "bold 11px Georgia, serif";
+    const bpmA = metronome.nodes[0].bpm;
+    const bpmB = metronome.nodes[1].bpm;
     if (currentLevel === 2) {
       const remaining = crackingBlocks.filter((b) => !b.collapsed).length;
       const nextShift = Math.max(0, Math.ceil(level2.shiftInterval - level2.shiftTimer));
-      ctx.fillText(`LEVEL 2 · FINAL CHALLENGE`, x + 12, y + 10);
+      ctx.fillText(`L2 · TEMPO A:${bpmA} B:${bpmB} BPM`, x + 12, y + 10);
       ctx.font = "11px ui-monospace, monospace";
       ctx.fillStyle = remaining > 1 ? "#f0d79a" : "#ff8a7a";
-      ctx.fillText(`Counterweights: ${remaining}/${crackingBlocks.length} intact`, x + 12, y + 30);
-      ctx.fillStyle = "#7ee8c7";
-      ctx.fillText(`Next tempo shift: ${nextShift}s`, x + 12, y + 46);
+      ctx.fillText(`Stones: ${remaining}/${crackingBlocks.length} intact · Shift: ${nextShift}s`, x + 12, y + 30);
+      ctx.fillStyle = spotlight.enabled ? "#f0d79a" : "#7ee8c7";
+      ctx.fillText(`Spotlight: ${spotlight.enabled ? "ON (L)" : "OFF (L)"} · Plat: ${getActiveMovingPlatforms().length} moving`, x + 12, y + 46);
       ctx.fillStyle = level1.cadencesMatched ? "#7ee8c7" : "#dbe6df";
-      ctx.fillText(level1.cadencesMatched ? "✓ Gate Open — Reach Moon Gate!" : "○ Match gold target zones", x + 12, y + 62);
+      ctx.fillText(level1.cadencesMatched ? "✓ Gate Open — Reach Moon Gate!" : "○ Drag A & B into gold zones", x + 12, y + 62);
     } else {
-      ctx.fillText("LEVEL 1 · COUNTERWEIGHTS: INTACT (0 CRACKING)", x + 12, y + 10);
+      ctx.fillText(`L1 · TEMPO A:${bpmA} B:${bpmB} BPM`, x + 12, y + 10);
 
       const step1 = level1.draggedWeight ? "✓" : "○";
       const step2 = level1.cadencesMatched ? "✓" : "○";
@@ -1520,33 +1537,39 @@
       ctx.fillText(`${step2} 2. Match gold target zones`, x + 12, y + 46);
 
       ctx.fillStyle = level1.completed ? "#7ee8c7" : level1.cadencesMatched ? "#f0d79a" : "#9db3aa";
-      ctx.fillText(`${step3} 3. Enter the Moon Gate`, x + 12, y + 62);
+      ctx.fillText(`${step3} 3. Gate ${level1.cadencesMatched ? "OPEN" : "LOCKED"} · 0 Cracking`, x + 12, y + 62);
     }
 
-    // Subtle completion banner when Level 1 or Level 2 is cleared
-    if (level1.completed || level2.completed) {
-      ctx.fillStyle = "rgba(8, 22, 18, 0.72)";
+    // Clear Win / Lose banner with instant restart option
+    if (level1.completed || level2.completed || level2.failed) {
+      ctx.fillStyle = "rgba(8, 22, 18, 0.76)";
       ctx.fillRect(0, 0, W, H);
 
       const bx = W / 2 - 220;
       const by = H / 2 - 82;
-      ctx.fillStyle = "rgba(16, 46, 38, 0.96)";
+      ctx.fillStyle = level2.failed ? "rgba(48, 18, 16, 0.96)" : "rgba(16, 46, 38, 0.96)";
       ctx.beginPath();
       ctx.roundRect(bx, by, 440, 164, 12);
       ctx.fill();
-      ctx.strokeStyle = "#d9b468";
+      ctx.strokeStyle = level2.failed ? "#e07a5f" : "#d9b468";
       ctx.lineWidth = 2.5;
       ctx.stroke();
 
       ctx.textAlign = "center";
-      ctx.fillStyle = "#f0d79a";
+      ctx.fillStyle = level2.failed ? "#ffb4a2" : "#f0d79a";
       ctx.font = "bold 24px Georgia, serif";
-      ctx.fillText(level2.completed ? "Temple Mastered!" : "Level 1 Complete", W / 2, by + 32);
+      ctx.fillText(
+        level2.failed ? "Counterweights Collapsed!" : level2.completed ? "Temple Mastered!" : "Level 1 Complete",
+        W / 2,
+        by + 32
+      );
 
-      ctx.fillStyle = "#7ee8c7";
+      ctx.fillStyle = level2.failed ? "#f2c6bc" : "#7ee8c7";
       ctx.font = "13px ui-monospace, monospace";
       ctx.fillText(
-        level2.completed
+        level2.failed
+          ? "All stone counterweights gave way"
+          : level2.completed
           ? "Final Sanctum Cleared Under Pressure"
           : "Cadences Harmonized · 0 Cracking Counterweights",
         W / 2,
@@ -1556,7 +1579,11 @@
       ctx.fillStyle = "#dbe6df";
       ctx.font = "13px system-ui, sans-serif";
       ctx.fillText(
-        level2.completed ? "Press R to replay · Press 1 for Level 1" : "Press Enter or 2 for Level 2 · R to replay",
+        level2.failed
+          ? "Press R for instant restart · Press 1 for Level 1"
+          : level2.completed
+          ? "Press R to replay · Press 1 for Level 1"
+          : "Press Enter or 2 for Level 2 · R to replay",
         W / 2,
         by + 114
       );
